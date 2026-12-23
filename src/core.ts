@@ -9,10 +9,11 @@
  */
 
 import path from "node:path";
+import { mkdirSync } from "node:fs";
 import { loadConfig, saveConfig, compareSemver, type JarvisConfig } from "./config.ts";
 import { Logger, rootLogger } from "./logger.ts";
 import { Database } from "./database.ts";
-import { Router, type RoutingDecision } from "./router.ts";
+import { Router, topicRequest, type RoutingDecision } from "./router.ts";
 import { OpenCodeClient, type OpenCodeModelRef, modelSupportsVariant } from "./opencode_client.ts";
 import { SessionManager } from "./session_manager.ts";
 import { MemoryManager } from "./memory/memory_manager.ts";
@@ -20,6 +21,9 @@ import { PermissionManager, type PermissionCheckResult } from "./permissions.ts"
 import { DirectTools } from "./tools/direct_tools.ts";
 import { WebSearchEngine, type SearchResult } from "./search.ts";
 import { type ModelProvider } from "./models/provider.ts";
+import { DeepAICodeProvider } from "./models/deepai_code.ts";
+import { LocalChat } from "./models/local_chat.ts";
+import { AntigravityReview } from "./models/antigravity.ts";
 import { createModelExecutor } from "./models/factory.ts";
 import { AgentDispatcher, type AgentEvent } from "./agent/agent_dispatcher.ts";
 import { VoiceService } from "./voice/voice_service.ts";
@@ -32,11 +36,11 @@ import { ProactivePulse } from "./proactive/pulse.ts";
 
 export type JarvisEvent =
   | { type: "route"; route: string; reason: string; latencyMs: number }
-  | { type: "progress"; message: string }
+  | { type: "progress"; message: string; provider?: string }
   | { type: "tool"; name: string; status: "started" | "running" | "completed"; details?: string }
   | { type: "token"; text: string }
-  | { type: "confirm_required"; action: string; details: string; requestId: string }
-  | { type: "done"; fullText: string; sources?: SearchResult[] }
+  | { type: "confirm_required"; action: string; details: string; requestId: string; allowAlways?: boolean }
+  | { type: "done"; fullText: string; sources?: SearchResult[]; lengthLimited?: boolean }
   | { type: "error"; error: string };
 
 export interface PendingPermission {
@@ -62,6 +66,8 @@ export class JarvisCore {
   public memoryMgr: MemoryManager;
   public perms: PermissionManager;
   public searchEngine: WebSearchEngine;
+  public readonly deepai?: DeepAICodeProvider;
+  private readonly antigravity: AntigravityReview;
   public fastModel: ModelProvider;
   public agentDispatcher: AgentDispatcher;
   public voice: VoiceService;
@@ -104,8 +110,15 @@ export class JarvisCore {
       intervalMs: this.config.proactivePulse?.intervalMs,
     });
 
-    // Initialize unified OpenCode Model Executor
-    this.fastModel = createModelExecutor({
+    const root = this.config.deepai?.workspaceRoot;
+    const workspace = root ? path.resolve(path.dirname(this.configPath), root) : path.join(this.config.dataDir, "deepai-workspace");
+    this.antigravity = new AntigravityReview(this.config.modelGateway === "deepai-code" ? workspace : path.dirname(this.configPath));
+    if (this.config.modelGateway === "deepai-code") {
+      if (!root) mkdirSync(workspace, { recursive: true });
+      this.deepai = new DeepAICodeProvider(workspace, this.config.deepai?.selection, this.config.deepai?.adaptiveCoding);
+    }
+    this.fastModel = this.deepai && LocalChat.installed() && this.config.localChat !== false
+      ? new LocalChat(this.logger) : this.deepai || createModelExecutor({
       config: this.config,
       client: this.opencode,
       sessionMgr: this.sessionMgr,
@@ -117,6 +130,7 @@ export class JarvisCore {
   public async initialize(): Promise<void> {
     this.logger.info(`Initializing JARVIS Core v${this.config.version}...`);
 
+    if (this.deepai) return;
     const cliFound = this.opencode.findCliExecutable();
     const daemonStarted = await this.opencode.ensureDaemonRunning();
     const ocHealth = await this.opencode.health();
@@ -243,7 +257,7 @@ export class JarvisCore {
     }
     if (models.fast) {
       this.config.models.fast = { ...this.config.models.fast, ...models.fast };
-      this.fastModel = createModelExecutor({
+      this.fastModel = this.deepai ? this.fastModel : createModelExecutor({
         config: this.config,
         client: this.opencode,
         sessionMgr: this.sessionMgr,
@@ -296,6 +310,7 @@ export class JarvisCore {
     resources?: string[];
     details?: string;
     timeoutMs?: number;
+    signal?: AbortSignal;
   }): { requestId: string; promise: Promise<"once" | "always" | "reject"> } {
     const jarvisRequestId = `perm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timeoutMs = params.timeoutMs ?? 30000;
@@ -306,7 +321,9 @@ export class JarvisCore {
       resolver = resolve;
     });
 
+    const rejectOnAbort = () => { this.confirmAction(jarvisRequestId, "reject"); };
     const timer = setTimeout(() => {
+      params.signal?.removeEventListener("abort", rejectOnAbort);
       if (this.pendingPermissions.has(jarvisRequestId)) {
         const p = this.pendingPermissions.get(jarvisRequestId);
         this.pendingPermissions.delete(jarvisRequestId);
@@ -329,10 +346,13 @@ export class JarvisCore {
       expiresAt,
       resolve: (decision: "once" | "always" | "reject") => {
         clearTimeout(timer);
+        params.signal?.removeEventListener("abort", rejectOnAbort);
         resolver(decision);
       },
     });
 
+    if (params.signal?.aborted) rejectOnAbort();
+    else params.signal?.addEventListener("abort", rejectOnAbort, { once: true });
     return { requestId: jarvisRequestId, promise };
   }
 
@@ -397,7 +417,8 @@ export class JarvisCore {
     userInput: string,
     sessionId?: string,
     projectId?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    webSearch = false
   ): AsyncIterable<JarvisEvent> {
     const raw = userInput.trim();
     if (!raw) return;
@@ -409,207 +430,269 @@ export class JarvisCore {
     }
 
     // 2. Intelligent Directive Processing (Memory & Tasks)
-    this.memoryMgr.processDirectives(raw, projectId || session.project_id);
+    signal?.throwIfAborted();
+    const directive = webSearch ? {} : this.memoryMgr.processDirectives(raw, projectId || session.project_id);
+    const acknowledgement = directive.storedMemory ? `Remembered: ${directive.storedMemory.content}`
+      : directive.createdTask ? `Added to Tasks: ${directive.createdTask.title}` : null;
 
     // 3. Routing
-    const decision = this.router.route(raw);
+    let decision: RoutingDecision = acknowledgement
+      ? { route: "DIRECT", confidence: 1, reason: "Saved a local workspace directive", latencyMs: 0 }
+      : this.router.route(raw);
+    if (webSearch && decision.route !== "SEARCH") decision = { ...decision, route: "SEARCH", searchQuery: raw, reason: "Web search selected" };
+    const recent = this.db.getRecentConversationTurns(session.id, 2);
+    if ((decision.route === "FAST" || (decision.route === "SEARCH" && decision.reason !== "Explicit web search prefix")) && recent.at(-1)?.content === topicRequest && recent.at(-1)?.route === "SEARCH") {
+      decision = { ...decision, route: "SEARCH", searchQuery: raw, google: this.router.route(recent[0].content).google, reason: "Search topic supplied" };
+    }
+    const codingFollowup = decision.route === "FAST" && /^(?:please )?(?:continue|go ahead|do it|apply (?:it|that|the (?:fix|patch|change))|try again|run them|fix it)[.!]?$/i.test(raw)
+      && this.db.getRecentConversationTurns(session.id, 1)[0]?.route === "AGENT";
+    if (codingFollowup) decision = { ...decision, route: "AGENT", reason: "Continuing the previous coding task" };
     yield {
       type: "route",
       route: decision.route,
       reason: decision.reason,
       latencyMs: decision.latencyMs,
     };
+    if (decision.route === "AGENT" && decision.reviewOnly && this.deepai &&
+        (this.config.deepai?.adaptiveCoding ?? !this.config.deepai?.selection)) {
+      yield { type: "progress", message: "Checking review agent availability…" };
+      if (await this.antigravity.canReview(signal)) decision.codingStation = "antigravity";
+    }
 
     // 4. Initialize Run Inspector tracking
     const taskRun = this.inspector.startRun({
       sessionId: session.id,
       route: decision.route,
-      modelProvider: decision.route === "FAST" ? this.fastModel.name : (decision.route === "AGENT" ? "OpenCode" : undefined),
+      modelProvider: decision.codingStation ? this.antigravity.name : decision.route === "FAST" ? this.fastModel.name : (decision.route === "AGENT" ? this.deepai?.name || "OpenCode" : undefined),
       initialOperation: `Routing: ${decision.route}`,
     });
 
-    // =====================================================================
-    // PATH 1: DIRECT PATH (Deterministic OS/PC operations)
-    // =====================================================================
-    if (decision.route === "DIRECT" && decision.directAction) {
-      const act = decision.directAction;
-      this.inspector.updateOperation(taskRun.runId, `Executing deterministic command: ${act.type}`);
-      yield { type: "progress", message: `Executing deterministic command: ${act.type}...` };
-
-      // Permission Check
-      const permCheck = this.perms.evaluate(act.type, act.payload);
-      if (!permCheck.allowed && permCheck.requiresPrompt) {
-        const { requestId: reqId, promise: permPromise } = this.requestConfirmation({
-          sessionId: session.id,
-          action: act.type,
-          details: permCheck.reason,
-        });
-
-        yield {
-          type: "confirm_required",
-          action: act.type,
-          details: permCheck.reason,
-          requestId: reqId,
-        };
-
-        const decisionResult = await permPromise;
-        if (decisionResult === "reject") {
-          this.inspector.failRun(taskRun.runId, `Action '${act.type}' was not confirmed`);
-          yield { type: "done", fullText: `Action '${act.type}' was not confirmed, Sir.` };
-          return;
-        }
+    try {
+      signal?.throwIfAborted();
+      // =====================================================================
+      // PATH 1: DIRECT PATH (Deterministic OS/PC operations)
+      // =====================================================================
+      if (acknowledgement) {
+        this.contextMgr.addTurn(session.id, "user", raw, "DIRECT");
+        this.contextMgr.addTurn(session.id, "assistant", acknowledgement, "DIRECT");
+        this.inspector.completeRun(taskRun.runId, acknowledgement);
+        yield { type: "done", fullText: acknowledgement };
+        return;
       }
+      if (decision.route === "DIRECT" && decision.directAction) {
+        const act = decision.directAction;
+        this.inspector.updateOperation(taskRun.runId, `Executing deterministic command: ${act.type}`);
+        yield { type: "progress", message: `Executing deterministic command: ${act.type}...` };
 
-      const toolStart = Date.now();
-      let toolMessage = "";
-
-      const skillRes = await this.skills.executeAction(act.type, act.payload);
-      if (skillRes.message !== `Unknown skill action: ${act.type}`) {
-        toolMessage = skillRes.message;
-      } else {
-        toolMessage = `Executed direct command: ${act.type}`;
-      }
-
-      this.db.recordToolHistory({
-        id: `th_${Date.now()}`,
-        session_id: session.id,
-        tool_name: act.type,
-        category: "system",
-        input_params: JSON.stringify(act.payload || {}),
-        output_result: toolMessage,
-        status: "success",
-        latency_ms: Date.now() - toolStart,
-        created_at: Date.now(),
-      });
-
-      const cleanedMessage = sanitizeResponseForPersona(toolMessage, "MINIMAL");
-      this.inspector.recordToolEvent(taskRun.runId, act.type, "completed", cleanedMessage);
-      this.contextMgr.addTurn(session.id, "user", raw, "DIRECT");
-      this.contextMgr.addTurn(session.id, "assistant", cleanedMessage, "DIRECT");
-      this.inspector.completeRun(taskRun.runId, cleanedMessage);
-
-      yield { type: "token", text: cleanedMessage };
-      yield { type: "done", fullText: cleanedMessage };
-      return;
-    }
-
-    // =====================================================================
-    // PATH 2: SEARCH PATH (Factual web queries)
-    // =====================================================================
-    if (decision.route === "SEARCH") {
-      this.inspector.updateOperation(taskRun.runId, "Searching the web for fresh information");
-      yield { type: "progress", message: "Searching the web for fresh information..." };
-      const q = decision.searchQuery || raw;
-      const searchRes = await this.searchEngine.executeSearch(q);
-
-      this.db.recordToolHistory({
-        id: `th_${Date.now()}`,
-        session_id: session.id,
-        tool_name: "web_search",
-        category: "search",
-        input_params: JSON.stringify({ query: q }),
-        output_result: searchRes.answer.substring(0, 100),
-        status: "success",
-        latency_ms: 100,
-        created_at: Date.now(),
-      });
-
-      const concisionLevel = classifyConcisionLevel(raw, { route: "SEARCH" });
-      const cleanedAnswer = sanitizeResponseForPersona(searchRes.answer, concisionLevel);
-
-      this.inspector.recordToolEvent(taskRun.runId, "web_search", "completed", q);
-      this.contextMgr.addTurn(session.id, "user", raw, "SEARCH");
-      this.contextMgr.addTurn(session.id, "assistant", cleanedAnswer, "SEARCH");
-      this.inspector.completeRun(taskRun.runId, cleanedAnswer);
-
-      yield { type: "token", text: cleanedAnswer };
-      yield { type: "done", fullText: cleanedAnswer, sources: searchRes.sources };
-      return;
-    }
-
-    // =====================================================================
-    // PATH 3: FAST PATH (Conversations, definitions, small talk)
-    // =====================================================================
-    if (decision.route === "FAST") {
-      this.inspector.updateOperation(taskRun.runId, "Synthesizing conversational response");
-      yield { type: "progress", message: "Synthesizing conversational response..." };
-      let fullText = "";
-
-      const concisionLevel = classifyConcisionLevel(raw, { route: "FAST" });
-      const chatMessages = this.contextMgr.buildPromptMessages(raw, session.id, {
-        systemPrompt: getSystemPrompt(this.config.personality.userTitle, this.config.personality.conciseByDefault, concisionLevel),
-        maxTurns: 6,
-        activeProject: projectId || session.project_id,
-      });
-
-      for await (const ev of this.fastModel.chat({
-        messages: chatMessages,
-        sessionId: session.id,
-        projectId: projectId || session.project_id,
-      }, signal)) {
-        if (ev.type === "token" && ev.text) {
-          fullText += ev.text;
-          yield { type: "token", text: ev.text };
-        } else if (ev.type === "done") {
-          const finalAns = sanitizeResponseForPersona(ev.fullText || fullText, concisionLevel);
-          this.contextMgr.addTurn(session.id, "user", raw, "FAST");
-          this.contextMgr.addTurn(session.id, "assistant", finalAns, "FAST");
-          this.inspector.completeRun(taskRun.runId, finalAns);
-          yield { type: "done", fullText: finalAns };
-        } else if (ev.type === "error") {
-          this.inspector.failRun(taskRun.runId, ev.error || "Fast model error");
-          yield { type: "error", error: ev.error || "Fast model error" };
-          yield { type: "done", fullText: `FAST model error: ${ev.error}` };
-          return;
-        }
-      }
-      return;
-    }
-
-    // =====================================================================
-    // PATH 4: AGENT PATH (Deep reasoning, OpenCode coding & project tools)
-    // =====================================================================
-    if (decision.route === "AGENT") {
-      let agentFinalText = "";
-
-      for await (const ev of this.agentDispatcher.executeTask(raw, session.id, projectId, signal)) {
-        if (ev.type === "confirm_required") {
-          const { requestId: jarvisRequestId } = this.requestConfirmation({
+        // Permission Check
+        const permCheck = this.perms.evaluate(act.type, act.payload);
+        if (!permCheck.allowed && permCheck.requiresPrompt) {
+          const { requestId: reqId, promise: permPromise } = this.requestConfirmation({
             sessionId: session.id,
-            opencodeSessionId: ev.opencodeSessionId,
-            opencodeRequestId: ev.requestId,
-            action: ev.action,
-            details: ev.details,
-            resources: ev.resources,
+            action: act.type,
+            details: permCheck.reason,
+            signal,
           });
+
           yield {
             type: "confirm_required",
-            action: ev.action,
-            details: ev.details,
-            requestId: jarvisRequestId,
+            action: act.type,
+            details: permCheck.reason,
+            requestId: reqId,
+            allowAlways: false,
           };
-        } else if (ev.type === "progress") {
-          this.inspector.updateOperation(taskRun.runId, ev.message);
-          yield { type: "progress", message: ev.message };
-        } else if (ev.type === "tool_activity") {
-          this.inspector.recordToolEvent(taskRun.runId, ev.tool, ev.status);
-          yield { type: "tool", name: ev.tool, status: ev.status };
-        } else if (ev.type === "token") {
-          yield { type: "token", text: ev.text };
-        } else if (ev.type === "done") {
-          agentFinalText = sanitizeResponseForPersona(ev.fullText, "NORMAL");
-          this.inspector.completeRun(taskRun.runId, agentFinalText);
-          yield { type: "done", fullText: agentFinalText };
-        } else if (ev.type === "error") {
-          this.inspector.failRun(taskRun.runId, ev.error);
-          yield { type: "error", error: ev.error };
+
+          const decisionResult = await permPromise;
+          signal?.throwIfAborted();
+          if (decisionResult === "reject") {
+            this.inspector.failRun(taskRun.runId, `Action '${act.type}' was not confirmed`);
+            const reply = `Action '${act.type}' was not confirmed, Sir.`;
+            this.contextMgr.addTurn(session.id, "user", raw, "DIRECT");
+            this.contextMgr.addTurn(session.id, "assistant", reply, "DIRECT");
+            yield { type: "done", fullText: reply };
+            return;
+          }
         }
+
+        const toolStart = Date.now();
+
+
+        const skillRes = await this.skills.executeAction(act.type, act.payload);
+        const toolMessage = skillRes.message;
+
+        this.db.recordToolHistory({
+          id: `th_${Date.now()}`,
+          session_id: session.id,
+          tool_name: act.type,
+          category: "system",
+          input_params: JSON.stringify(act.payload || {}),
+          output_result: toolMessage,
+          status: skillRes.success ? "success" : "error",
+          latency_ms: Date.now() - toolStart,
+          created_at: Date.now(),
+        });
+
+        const cleanedMessage = sanitizeResponseForPersona(toolMessage, "MINIMAL");
+        this.inspector.recordToolEvent(taskRun.runId, act.type, skillRes.success ? "completed" : "error", cleanedMessage);
+        this.contextMgr.addTurn(session.id, "user", raw, "DIRECT");
+        this.contextMgr.addTurn(session.id, "assistant", cleanedMessage, "DIRECT");
+        if (skillRes.success) this.inspector.completeRun(taskRun.runId, cleanedMessage);
+        else this.inspector.failRun(taskRun.runId, cleanedMessage);
+
+        yield { type: "token", text: cleanedMessage };
+        yield { type: "done", fullText: cleanedMessage };
+        return;
       }
-      if (agentFinalText) {
-        this.contextMgr.addTurn(session.id, "user", raw, "AGENT");
-        this.contextMgr.addTurn(session.id, "assistant", agentFinalText, "AGENT");
+
+      // =====================================================================
+      // PATH 2: SEARCH PATH (Factual web queries)
+      // =====================================================================
+      if (decision.route === "SEARCH") {
+        this.inspector.updateOperation(taskRun.runId, "Searching the web for fresh information");
+        yield { type: "progress", message: "Searching the web for fresh information..." };
+        let q = decision.searchQuery ?? raw;
+        if (/^(?:(?:for|about) )?(?:it|this|that|this topic|that topic)$/i.test(q)) {
+          const prior = recent.find(turn => turn.role === "user");
+          q = prior ? this.router.route(prior.content).searchQuery ?? prior.content : "";
+        }
+        if (!q) {
+          this.contextMgr.addTurn(session.id, "user", raw, "SEARCH");
+          this.contextMgr.addTurn(session.id, "assistant", topicRequest, "SEARCH");
+          this.inspector.completeRun(taskRun.runId, topicRequest);
+          yield { type: "done", fullText: topicRequest };
+          return;
+        }
+        const started = Date.now();
+        const concisionLevel = classifyConcisionLevel(raw, { route: "SEARCH" });
+        const searchRes = await this.searchEngine.executeSearch(q, signal, concisionLevel === "DETAILED");
+        signal?.throwIfAborted();
+
+        this.db.recordToolHistory({
+          id: `th_${Date.now()}`,
+          session_id: session.id,
+          tool_name: "web_search",
+          category: "search",
+          input_params: JSON.stringify({ query: q }),
+          output_result: searchRes.answer.substring(0, 100),
+          status: "success",
+          latency_ms: Date.now() - started,
+          created_at: Date.now(),
+        });
+
+        const summary = sanitizeResponseForPersona(searchRes.answer, concisionLevel);
+        const cleanedAnswer = decision.google ? ["Google results", "https://www.google.com/search?q=" + encodeURIComponent(q), "Web lookup · DuckDuckGo / Wikipedia", summary].join("\n\n") : summary;
+
+        this.inspector.recordToolEvent(taskRun.runId, "web_search", "completed", q);
+        this.contextMgr.addTurn(session.id, "user", raw, "SEARCH");
+        const links = searchRes.sources.map(source => source.url).filter(url => /^https?:\/\//i.test(url));
+        const transcript = links.length ? [cleanedAnswer, "Sources", ...links].join("\n\n") : cleanedAnswer;
+        this.contextMgr.addTurn(session.id, "assistant", transcript, "SEARCH");
+        this.inspector.completeRun(taskRun.runId, cleanedAnswer);
+
+        yield { type: "token", text: cleanedAnswer };
+        yield { type: "done", fullText: cleanedAnswer, sources: searchRes.sources };
+        return;
       }
-      return;
+
+      // =====================================================================
+      // PATH 3: FAST PATH (Conversations, definitions, small talk)
+      // =====================================================================
+      if (decision.route === "FAST" || (decision.route === "AGENT" && (this.deepai || decision.codingStation))) {
+        const operation = decision.route === "AGENT" ? "Selecting a coding agent" : "Preparing " + this.fastModel.name;
+        this.inspector.updateOperation(taskRun.runId, operation);
+        yield { type: "progress", message: operation };
+        let fullText = "";
+
+        const concisionLevel = classifyConcisionLevel(raw, { route: decision.route });
+        const chatMessages = this.contextMgr.buildPromptMessages(raw, session.id, {
+          systemPrompt: getSystemPrompt(this.config.personality.userTitle, this.config.personality.conciseByDefault, concisionLevel),
+          maxTurns: 6,
+          activeProject: projectId || session.project_id,
+        });
+
+        const executor = decision.codingStation ? this.antigravity : decision.route === "AGENT" ? this.deepai! : this.fastModel;
+        for await (const ev of executor.chat({
+          messages: chatMessages,
+          agent: decision.route === "AGENT",
+          codingFollowup,
+          workspace: (projectId || session.project_id) ? this.memoryMgr.getProject((projectId || session.project_id)!)?.path : undefined,
+          sessionId: session.id,
+          projectId: projectId || session.project_id,
+        }, signal)) {
+          if (ev.type === "progress") {
+            if (ev.text) this.inspector.recordToolEvent(taskRun.runId, "provider", "running", ev.text);
+            yield { type: "progress", message: ev.text || "Working…", provider: ev.provider };
+          }
+          else if (ev.type === "token" && ev.text) {
+            fullText += ev.text;
+            yield { type: "token", text: ev.text };
+          } else if (ev.type === "done") {
+            // Brevity is set in the prompt. Keep the answer intact once the user has seen it.
+            const finalAns = ev.fullText || fullText;
+            this.contextMgr.addTurn(session.id, "user", raw, decision.route);
+            this.contextMgr.addTurn(session.id, "assistant", finalAns, decision.route);
+            this.inspector.completeRun(taskRun.runId, finalAns);
+            yield { type: "done", fullText: finalAns, lengthLimited: ev.lengthLimited };
+            return;
+          } else if (ev.type === "error") {
+            this.inspector.failRun(taskRun.runId, ev.error || "Fast model error");
+            yield { type: "error", error: ev.error || "Fast model error" };
+            return;
+          }
+        }
+        return;
+      }
+
+      // =====================================================================
+      // PATH 4: AGENT PATH (Deep reasoning, OpenCode coding & project tools)
+      // =====================================================================
+      if (decision.route === "AGENT") {
+        let agentFinalText = "";
+
+        for await (const ev of this.agentDispatcher.executeTask(raw, session.id, projectId, signal)) {
+          if (ev.type === "confirm_required") {
+            const { requestId: jarvisRequestId } = this.requestConfirmation({
+              sessionId: session.id,
+              opencodeSessionId: ev.opencodeSessionId,
+              opencodeRequestId: ev.requestId,
+              action: ev.action,
+              details: ev.details,
+              resources: ev.resources,
+              signal,
+            });
+            yield {
+              type: "confirm_required",
+              action: ev.action,
+              details: ev.details,
+              requestId: jarvisRequestId,
+            };
+          } else if (ev.type === "progress") {
+            this.inspector.updateOperation(taskRun.runId, ev.message);
+            yield { type: "progress", message: ev.message };
+          } else if (ev.type === "tool_activity") {
+            this.inspector.recordToolEvent(taskRun.runId, ev.tool, ev.status);
+            yield { type: "tool", name: ev.tool, status: ev.status };
+          } else if (ev.type === "token") {
+            yield { type: "token", text: ev.text };
+          } else if (ev.type === "done") {
+            agentFinalText = ev.fullText;
+            this.inspector.completeRun(taskRun.runId, agentFinalText);
+            yield { type: "done", fullText: agentFinalText };
+          } else if (ev.type === "error") {
+            this.inspector.failRun(taskRun.runId, ev.error);
+            yield { type: "error", error: ev.error };
+          }
+        }
+        if (agentFinalText) {
+          this.contextMgr.addTurn(session.id, "user", raw, "AGENT");
+          this.contextMgr.addTurn(session.id, "assistant", agentFinalText, "AGENT");
+        }
+        return;
+      }
+    } finally {
+      if (signal?.aborted && this.inspector.getRun(taskRun.runId)?.status === "running") {
+        this.inspector.failRun(taskRun.runId, "Stopped by user", "cancelled");
+      }
     }
   }
 
@@ -622,6 +705,7 @@ export class JarvisCore {
   public async shutdown(): Promise<void> {
     if (this.isShutdown) return;
     this.isShutdown = true;
+    if (this.fastModel instanceof LocalChat) this.fastModel.close();
     this.logger.info("Shutting down JARVIS Core.");
     this.pulse.stop();
     this.voice.interrupt();

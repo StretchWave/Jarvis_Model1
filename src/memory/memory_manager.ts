@@ -216,9 +216,9 @@ export class MemoryManager {
     return task;
   }
 
-  public updateTaskStatus(taskId: string, status: "pending" | "in_progress" | "completed" | "cancelled"): void {
+  public updateTaskStatus(taskId: string, status: "pending" | "in_progress" | "completed" | "cancelled"): boolean {
     const stmt = (this.db as any).db.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?");
-    stmt.run(status, Date.now(), taskId);
+    return Number(stmt.run(status, Date.now(), taskId).changes) > 0;
   }
 
   public listTasks(status?: "pending" | "in_progress" | "completed", projectId?: string): TaskRecord[] {
@@ -247,7 +247,7 @@ export class MemoryManager {
     const text = input.trim();
 
     // 1. Explicit preferences & rules: "Always use TypeScript", "I prefer dark mode"
-    const ruleMatch = text.match(/^(?:always use|never use|prefer|my preference is to)\s+(.+)$/i);
+    const ruleMatch = text.match(/^(?:always use|never use|(?:i )?prefer|my preference is to)\s+(.+)$/i);
     if (ruleMatch) {
       const statement = text;
       const mem = this.remember({
@@ -292,7 +292,7 @@ export class MemoryManager {
     }
 
     // 4. Active task directive: "Today I am debugging..." or "My goal today is..."
-    const taskMatch = text.match(/^(?:today I am|today I'm|my goal is to|currently working on)\s+(.+)$/i);
+    const taskMatch = text.match(/^(?:add (?:a )?task:?|today I am|today I'm|my goal is to|currently working on)\s+(.+)$/i);
     if (taskMatch) {
       const task = this.createTask(taskMatch[1].trim(), currentProjectId);
       return { createdTask: task };

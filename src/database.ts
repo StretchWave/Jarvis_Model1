@@ -285,6 +285,10 @@ export class Database {
     );
   }
 
+  public listProjects(): ProjectRecord[] {
+    return this.db.prepare("SELECT * FROM projects ORDER BY last_active DESC, name ASC").all() as unknown as ProjectRecord[];
+  }
+
   public getSession(id: string): JarvisSessionRecord | null {
     const stmt = this.db.prepare("SELECT * FROM jarvis_sessions WHERE id = ?");
     const row = stmt.get(id) as any;
@@ -348,16 +352,17 @@ export class Database {
       VALUES (?, ?, ?, ?, ?, ?)
     `);
     stmt.run(rec.id, rec.session_id, rec.role, rec.content, rec.route || null, rec.created_at);
+    this.db.prepare("UPDATE jarvis_sessions SET updated_at = MAX(updated_at, ?) WHERE id = ?").run(rec.created_at, rec.session_id);
   }
 
   public getRecentConversationTurns(sessionId: string, limit: number = 6): ConversationTurnRecord[] {
     const stmt = this.db.prepare(`
-      SELECT * FROM (
-        SELECT * FROM conversation_turns
+      SELECT id, session_id, role, content, route, created_at FROM (
+        SELECT *, rowid AS turn_order FROM conversation_turns
         WHERE session_id = ?
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, rowid DESC
         LIMIT ?
-      ) ORDER BY created_at ASC
+      ) ORDER BY created_at ASC, turn_order ASC
     `);
     return stmt.all(sessionId, limit) as ConversationTurnRecord[];
   }

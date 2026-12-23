@@ -21,6 +21,9 @@ export interface ChatMessage {
 }
 
 export interface ChatInput {
+  agent?: boolean;
+  codingFollowup?: boolean;
+  workspace?: string;
   messages: ChatMessage[];
   sessionId?: string;
   projectId?: string;
@@ -28,13 +31,15 @@ export interface ChatInput {
   maxTokens?: number;
 }
 
-export type ChatEventType = "token" | "done" | "error";
+export type ChatEventType = "token" | "done" | "error" | "progress";
 
 export interface ChatEvent {
   type: ChatEventType;
   text?: string;
   fullText?: string;
   error?: string;
+  lengthLimited?: boolean;
+  provider?: string;
 }
 
 export interface ModelProvider {
@@ -228,16 +233,15 @@ export class OpenAICompatibleProvider implements ModelProvider {
       headers["Authorization"] = `Bearer ${key}`;
     }
 
+    const idle = new AbortController();
+    let timer: NodeJS.Timeout;
+    const resetDeadline = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => idle.abort(new DOMException("Model stopped responding", "TimeoutError")), 120000).unref();
+    };
+    resetDeadline();
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 20000);
-      
-      const onAbort = () => controller.abort();
-      if (signal) signal.addEventListener("abort", onAbort);
-
-      let resp: Response;
-      try {
-        resp = await fetch(url, {
+      const resp = await fetch(url, {
           method: "POST",
           headers,
           body: JSON.stringify({
@@ -247,12 +251,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
             max_tokens: input.maxTokens ?? 512,
             stream: true,
           }),
-          signal: controller.signal,
+          signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
         });
-      } finally {
-        clearTimeout(timeoutId);
-        if (signal) signal.removeEventListener("abort", onAbort);
-      }
 
       if (!resp.ok) {
         const text = await resp.text();
@@ -269,43 +269,45 @@ export class OpenAICompatibleProvider implements ModelProvider {
       const decoder = new TextDecoder("utf-8");
       let buffer = "";
       let accumulated = "";
+      let finishReason: string | undefined;
+      let endMarker = false;
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
+        resetDeadline();
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
+        buffer = done ? "" : lines.pop() || "";
 
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith("data: ")) {
-            const dataStr = trimmed.substring(6).trim();
-            if (dataStr === "[DONE]") {
-              yield { type: "done", fullText: accumulated };
-              return;
-            }
-            try {
-              const parsed = JSON.parse(dataStr);
-              const delta = parsed.choices?.[0]?.delta?.content;
-              if (delta) {
-                accumulated += delta;
-                yield { type: "token", text: delta };
-              }
-            } catch {}
+          if (!line.startsWith("data:")) continue;
+          const data = line.slice(5).trim();
+          if (!data) continue;
+          if (data === "[DONE]") { endMarker = true; break; }
+          const frame = JSON.parse(data);
+          if (frame.error) throw new Error(frame.error.message || "Model stream reported an error.");
+          const choice = frame.choices?.[0];
+          const delta = choice?.delta?.content;
+          if (typeof delta === "string" && delta) {
+            accumulated += delta;
+            yield { type: "token", text: delta };
           }
+          if (choice?.finish_reason) finishReason = choice.finish_reason;
         }
+        if (done || endMarker) break;
       }
-
-      yield { type: "done", fullText: accumulated };
+      if (!endMarker && !finishReason) throw new Error("The model disconnected before it finished the reply.");
+      if (finishReason && !["length", "stop"].includes(finishReason)) throw new Error("The model ended the reply (" + finishReason + ").");
+      if (!accumulated) throw new Error("The model returned an empty reply.");
+      yield { type: "done", fullText: accumulated, lengthLimited: finishReason === "length" };
     } catch (err: any) {
-      if (err.name === "AbortError") {
-        yield { type: "error", error: "Model request timed out after 20s" };
+      if (signal?.aborted) return;
+      if (err.name === "TimeoutError") {
+        yield { type: "error", error: "Model request timed out." };
       } else {
         yield { type: "error", error: err.message };
       }
-    }
+    } finally { clearTimeout(timer!); idle.abort(); }
   }
 }
 

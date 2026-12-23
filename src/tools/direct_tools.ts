@@ -13,10 +13,11 @@
 import * as os from "node:os";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { exec, spawn } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export interface DirectToolResult {
   success: boolean;
@@ -228,11 +229,11 @@ export class DirectTools {
 
     const target = aliasMap[appName.toLowerCase()] || appName;
     try {
-      const child = spawn("cmd.exe", ["/c", "start", "", target], {
-        detached: true,
-        stdio: "ignore",
+      if (!/^[\w .-]+$/.test(target) || target.startsWith("-")) throw new Error("Invalid application name");
+      await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+        "Start-Process -FilePath $env:JARVIS_LAUNCH_TARGET -ErrorAction Stop"], {
+        windowsHide: true, env: { ...process.env, JARVIS_LAUNCH_TARGET: target }
       });
-      child.unref();
       return { success: true, message: `Launched application '${appName}'.`, data: { app: target } };
     } catch (err: any) {
       return { success: false, message: `Failed to launch application '${appName}': ${err.message}` };
@@ -242,7 +243,7 @@ export class DirectTools {
   public static async closeApp(appName: string): Promise<DirectToolResult> {
     try {
       const procName = appName.endsWith(".exe") ? appName : `${appName}.exe`;
-      await execAsync(`taskkill /IM "${procName}" /F`);
+      await execFileAsync("taskkill.exe", ["/IM", procName, "/F"], { windowsHide: true });
       return { success: true, message: `Closed application '${appName}'.` };
     } catch (err: any) {
       return { success: false, message: `Could not terminate application '${appName}': ${err.message}` };
@@ -255,11 +256,9 @@ export class DirectTools {
       targetUrl = `https://${targetUrl}`;
     }
     try {
-      const child = spawn("cmd.exe", ["/c", "start", "", targetUrl], {
-        detached: true,
-        stdio: "ignore",
-      });
-      child.unref();
+      const address = new URL(targetUrl);
+      if (!["http:", "https:"].includes(address.protocol)) throw new Error("Unsupported link");
+      await execFileAsync("rundll32.exe", ["url.dll,FileProtocolHandler", address.href], { windowsHide: true });
       return { success: true, message: `Opened URL in browser: ${targetUrl}`, data: { url: targetUrl } };
     } catch (err: any) {
       return { success: false, message: `Failed to open URL: ${err.message}` };

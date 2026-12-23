@@ -29,16 +29,20 @@ export class WebSearchEngine {
   /**
    * Search the web for a given query and return top results.
    */
-  public async search(query: string, maxResults: number = 5): Promise<SearchResult[]> {
+  public async search(query: string, maxResults: number = 5, signal?: AbortSignal): Promise<SearchResult[]> {
     this.logger.info(`Performing web search for: "${query}"`);
     const results: SearchResult[] = [];
+    const deadline = (ms: number) => {
+      const timeout = AbortSignal.timeout(ms);
+      return signal ? AbortSignal.any([signal, timeout]) : timeout;
+    };
 
     // 1. First try DuckDuckGo Instant Answer API for quick definitions/facts
     try {
       const ddgApiUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
       const apiResp = await fetch(ddgApiUrl, {
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JarvisAssistant/1.0" },
-        signal: AbortSignal.timeout(4000),
+        signal: deadline(4000),
       });
 
       if (apiResp.ok) {
@@ -50,24 +54,13 @@ export class WebSearchEngine {
             snippet: data.AbstractText,
           });
         }
-        if (Array.isArray(data.RelatedTopics)) {
-          for (const item of data.RelatedTopics) {
-            if (results.length >= maxResults) break;
-            if (item.Text && item.FirstURL) {
-              results.push({
-                title: item.Text.split(" - ")[0] || item.Text.substring(0, 50),
-                url: item.FirstURL,
-                snippet: item.Text,
-              });
-            }
-          }
-        }
       }
     } catch (err: any) {
       this.logger.debug("DuckDuckGo Instant Answer API skipped/failed:", { error: err.message });
     }
 
     // 2. If we need more results, scrape DuckDuckGo HTML
+    signal?.throwIfAborted();
     if (results.length < maxResults) {
       try {
         const htmlUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
@@ -76,7 +69,7 @@ export class WebSearchEngine {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml",
           },
-          signal: AbortSignal.timeout(6000),
+          signal: deadline(6000),
         });
 
         if (resp.ok) {
@@ -94,6 +87,7 @@ export class WebSearchEngine {
     }
 
     // 3. Step 3: Reliable open encyclopedia search fallback
+    signal?.throwIfAborted();
     if (results.length < maxResults) {
       try {
         const keywords = query
@@ -107,7 +101,7 @@ export class WebSearchEngine {
         const wikiUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanQuery)}&limit=${maxResults}&namespace=0&format=json`;
         const resp = await fetch(wikiUrl, {
           headers: { "User-Agent": "JarvisAssistant/1.0 (contact@jarvis.local)" },
-          signal: AbortSignal.timeout(4000),
+          signal: deadline(4000),
         });
 
         if (resp.ok) {
@@ -118,7 +112,7 @@ export class WebSearchEngine {
                 results.push({
                   title: titles[i],
                   url: urls[i],
-                  snippet: snippets[i] || `Information on ${titles[i]} regarding ${query}`,
+                  snippet: snippets[i] || "",
                 });
               }
             }
@@ -127,15 +121,6 @@ export class WebSearchEngine {
       } catch (err: any) {
         this.logger.debug("Wikipedia fallback skipped:", { error: err.message });
       }
-    }
-
-    // 4. Guarantee at least 1 authoritative source link if live search engines rate-limited
-    if (results.length === 0) {
-      results.push({
-        title: `${query} — Web Search`,
-        url: `https://duckduckgo.com/?q=${encodeURIComponent(query)}`,
-        snippet: `Web search link for "${query}".`,
-      });
     }
 
     return results;
@@ -152,9 +137,7 @@ export class WebSearchEngine {
       const block = resultBlocks[i];
 
       // Extract title & URL
-      const titleMatch = block.match(/<a class="result__snippet[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/) ||
-        block.match(/<a class="result__url"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/) ||
-        block.match(/<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+      const titleMatch = block.match(/<a\b(?=[^>]*class="result__a")[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
 
       const snippetMatch = block.match(/<a class="result__snippet"[^>]*>([\s\S]*?)<\/a>/);
 
@@ -250,8 +233,8 @@ export class WebSearchEngine {
   /**
    * Execute full Search Path pipeline: search -> extract -> synthesize answer.
    */
-  public async executeSearch(query: string): Promise<SearchAnswer> {
-    const results = await this.search(query, 4);
+  public async executeSearch(query: string, signal?: AbortSignal, detailed = false): Promise<SearchAnswer> {
+    const results = await this.search(query, 4, signal);
 
     if (results.length === 0) {
       return {
@@ -263,9 +246,10 @@ export class WebSearchEngine {
 
     // Build synthesized factual summary from top snippets
     const topSnippets = results
+      .map((r, index) => ({ snippet: r.snippet, index }))
       .filter(r => r.snippet && r.snippet.length > 20)
-      .slice(0, 3)
-      .map(r => r.snippet);
+      .slice(0, detailed ? 3 : 1)
+      .map(r => r.snippet + " [" + (r.index + 1) + "]");
 
     let summaryText = "";
     if (topSnippets.length > 0) {

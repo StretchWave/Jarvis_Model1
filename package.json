@@ -21,6 +21,7 @@
   },
   "build": {
     "appId": "com.jarvis.desktop",
+    "extraMetadata": { "jarvisDefaultGateway": "deepai-code" },
     "productName": "JARVIS",
     "directories": {
       "output": "dist"
@@ -33,6 +34,7 @@
       "package.json"
     ],
     "win": {
+      "icon": "public/favicon.ico",
       "target": [
         "dir",
         "nsis"

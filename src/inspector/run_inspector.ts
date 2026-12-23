@@ -183,24 +183,24 @@ export class RunInspector {
   /**
    * Mark a task run as failed with error details.
    */
-  public failRun(runId: string, error: string): void {
+  public failRun(runId: string, error: string, status: "failed" | "cancelled" = "failed"): void {
     const run = this.memoryCache.get(runId) || this.getRun(runId);
     const now = Date.now();
 
     if (run) {
-      run.status = "failed";
+      run.status = status;
       run.endTime = now;
       run.elapsedMs = now - run.startTime;
       run.error = error;
-      run.currentOperation = "Failed";
+      run.currentOperation = status === "cancelled" ? "Cancelled" : "Failed";
       this.memoryCache.set(runId, run);
     }
 
     this.db.updateTaskRun({
       id: runId,
-      status: "failed",
+      status,
       end_time: now,
-      current_operation: "Failed",
+      current_operation: status === "cancelled" ? "Cancelled" : "Failed",
       error,
     });
     this.logger.warn(`Failed run ${runId}: ${error}`);

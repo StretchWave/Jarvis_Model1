@@ -10,10 +10,18 @@
 
 import * as http from "node:http";
 import * as fs from "node:fs";
-import * as path from "node:path";
 import { JarvisCore } from "../core.ts";
 import { Logger } from "../logger.ts";
 import { OpenCodeError, modelSupportsVariant, getModelCostTier } from "../opencode_client.ts";
+
+const publicRoot = new URL("../../public/", import.meta.url);
+const html = { file: "index.html", type: "text/html; charset=utf-8" };
+const assets = new Map([
+  ["/", html], ["/index.html", html],
+  ["/favicon.ico", { file: "favicon.ico", type: "image/x-icon" }],
+  ["/workspace.css", { file: "workspace.css", type: "text/css; charset=utf-8" }],
+  ["/app.js", { file: "app.js", type: "text/javascript; charset=utf-8" }],
+]);
 
 export class JarvisServer {
   private core: JarvisCore;
@@ -31,48 +39,75 @@ export class JarvisServer {
 
   public start(): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.server = http.createServer(async (req, res) => {
-        const url = new URL(req.url || "/", `http://${req.headers.host}`);
+      const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
+        let url: URL;
+        try { url = new URL(req.url || "/", "http://localhost"); }
+        catch { res.writeHead(400).end("Invalid URL"); return; }
+        const host = req.headers.host || "";
+        if (["127.0.0.1", "localhost", "::1"].includes(this.host) &&
+            !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) {
+          res.writeHead(403).end("Invalid host");
+          return;
+        }
+        res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
 
-        // CORS headers
-        res.setHeader("Access-Control-Allow-Origin", "*");
-        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-
+        const origin = req.headers.origin;
+        if (origin && origin !== `http://${req.headers.host}`) {
+          res.writeHead(403);
+          res.end("Cross-origin requests are disabled.");
+          return;
+        }
         if (req.method === "OPTIONS") {
           res.writeHead(204);
           res.end();
           return;
         }
 
-        // Static files: / or /index.html
-        if (url.pathname === "/" || url.pathname === "/index.html") {
-          const htmlPath = path.join(process.cwd(), "public", "index.html");
-          if (fs.existsSync(htmlPath)) {
-            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-            fs.createReadStream(htmlPath).pipe(res);
-            return;
+        const asset = assets.get(url.pathname);
+        if (asset && req.method === "GET") {
+          try {
+            const content = await fs.promises.readFile(new URL(asset.file, publicRoot));
+            res.writeHead(200, { "Content-Type": asset.type, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+            res.end(content);
+          } catch {
+            res.writeHead(404);
+            res.end("Asset unavailable");
           }
+          return;
+        }
+
+        if (url.pathname === "/api/health" && req.method === "GET") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ status: "ready" }));
+          return;
+        }
+
+        const deepai = this.core.deepai;
+        if (deepai && (/^\/api\/(models|agents)$/.test(url.pathname) || /^\/api\/session\/[^/]+\/(model|agent)$/.test(url.pathname))) {
+          if (req.method === "GET" && url.pathname === "/api/models") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ gateway: "deepai-code", selection: deepai.selection }));
+          } else {
+            res.writeHead(409, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "DeepAI Code is active. Set deepai.selection in jarvis.config.json to change models." }));
+          }
+          return;
         }
 
         // GET /api/status
         if (url.pathname === "/api/status" && req.method === "GET") {
-          const ocHealth = await this.core.opencode.health();
+          const provider = deepai ? await deepai.inspect().catch((err: Error) => ({ ok: false, name: deepai.name, error: err.message })) : undefined;
+          const ocHealth = deepai ? undefined : await this.core.opencode.health();
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({
             status: "online",
             version: this.core.config.version,
             opencode: ocHealth,
+            gateway: this.core.config.modelGateway || "opencode",
+            provider,
+            chatModel: this.core.fastModel.name,
             uptimeSec: process.uptime(),
           }));
-          return;
-        }
-
-        // GET /api/sessions
-        if (url.pathname === "/api/sessions" && req.method === "GET") {
-          const sessions = this.core.db.listSessions("active");
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ sessions }));
           return;
         }
 
@@ -80,6 +115,7 @@ export class JarvisServer {
         if (url.pathname === "/api/config" && req.method === "GET") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({
+            gateway: this.core.config.modelGateway || "opencode",
             name: this.core.config.personality.name,
             userTitle: this.core.config.personality.userTitle,
             models: this.core.config.models,
@@ -118,9 +154,17 @@ export class JarvisServer {
         if (url.pathname === "/api/tasks" && req.method === "GET") {
           const status = url.searchParams.get("status") as any;
           const projectId = url.searchParams.get("projectId") || undefined;
-          const tasks = this.core.db.listTasks(status, projectId);
+          const tasks = this.core.memoryMgr.listTasks(status, projectId);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ tasks }));
+          return;
+        }
+
+        const taskStatus = url.pathname.match(/^\/api\/tasks\/([^/]+)\/(completed|pending)$/);
+        if (taskStatus && req.method === "POST") {
+          const updated = this.core.memoryMgr.updateTaskStatus(taskStatus[1], taskStatus[2] as "completed" | "pending");
+          res.writeHead(updated ? 204 : 404);
+          res.end();
           return;
         }
 
@@ -155,7 +199,7 @@ export class JarvisServer {
               const session = await this.core.sessionMgr.createSession({
                 title,
                 category,
-                createOpenCodeSession: true,
+                createOpenCodeSession: !deepai && parsed.localOnly !== true,
               });
               res.writeHead(201, { "Content-Type": "application/json" });
               res.end(JSON.stringify({ session }));
@@ -167,6 +211,20 @@ export class JarvisServer {
           return;
         }
 
+        const historyMatch = url.pathname.match(/^\/api\/session\/([^/]+)\/history$/);
+        if (historyMatch && req.method === "GET") {
+          const id = historyMatch[1];
+          if (!this.core.db.getSession(id)) {
+            res.writeHead(404, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Conversation not found" }));
+            return;
+          }
+          const turns = this.core.db.getRecentConversationTurns(id, 200);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ turns }));
+          return;
+        }
+
         // GET /api/session/:id - Query verified active session state
         const sessionDetailMatch = url.pathname.match(/^\/api\/session\/([^/]+)$/);
         if (sessionDetailMatch && req.method === "GET") {
@@ -175,6 +233,11 @@ export class JarvisServer {
           if (!session) {
             res.writeHead(404, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: `Session "${sessionId}" not found` }));
+            return;
+          }
+          if (deepai) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ session, gateway: "deepai-code", selection: deepai.selection }));
             return;
           }
           let ocSession: any = null;
@@ -591,8 +654,13 @@ export class JarvisServer {
           req.on("data", chunk => body += chunk);
           req.on("end", async () => {
             try {
-              const { prompt, sessionId, projectId } = JSON.parse(body);
-              if (!prompt) {
+              const { prompt, sessionId, projectId, webSearch } = JSON.parse(body);
+              if (sessionId && !this.core.db.getSession(sessionId)) {
+                res.writeHead(404, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ error: "Conversation not found" }));
+                return;
+              }
+              if (typeof prompt !== "string" || !prompt.trim()) {
                 res.writeHead(400, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ error: "Missing prompt" }));
                 return;
@@ -604,12 +672,21 @@ export class JarvisServer {
                 "Connection": "keep-alive",
               });
 
-              for await (const event of this.core.processInput(prompt, sessionId, projectId)) {
+              res.flushHeaders();
+              const controller = new AbortController();
+              res.once("close", () => { if (!res.writableEnded) controller.abort(); });
+              for await (const event of this.core.processInput(prompt, sessionId, projectId, controller.signal, webSearch === true)) {
+                if (res.destroyed) break;
                 res.write(`data: ${JSON.stringify(event)}\n\n`);
               }
-
               res.end();
             } catch (err: any) {
+              if (res.destroyed) return;
+              if (!res.headersSent) {
+                res.writeHead(400, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ error: "Invalid chat request" }));
+                return;
+              }
               res.write(`data: ${JSON.stringify({ type: "error", error: err.message })}\n\n`);
               res.end();
             }
@@ -620,6 +697,14 @@ export class JarvisServer {
         // 404 Not Found
         res.writeHead(404);
         res.end("Not Found");
+      };
+
+      this.server = http.createServer((req, res) => {
+        handleRequest(req, res).catch(err => {
+          this.logger.error("Request failed", { error: err.message });
+          if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Request could not be completed" }));
+        });
       });
 
       this.server.listen(this.port, this.host, () => {

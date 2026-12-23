@@ -2,9 +2,35 @@
 
 JARVIS is an intelligent personal AI assistant architecture designed for seamless workstation control, factual web search, low-latency conversational interaction, and deep coding/reasoning.
 
+## Run JARVIS
+
+Use Node.js 24 and run `npm ci` once in the project folder. On Windows, double-click `start.bat` or run `npm run desktop:dev` to open the desktop app. For the browser workspace, run `npm start` and open [localhost:31415](http://localhost:31415).
+
+Open **New conversation**, choose a quick action or type a request, then press Enter. Recent chats reopen from the local SQLite database. Ctrl+K opens the command menu. Shift+Enter adds a line. Typed replies are silent by default. Enable **Read typed replies aloud** in Settings → Voice to change that.
+
+Time, arithmetic, and system information work offline. Web search needs internet access. The connection indicator opens the active model gateway’s diagnostics.
+
+Try “Can you search in Google for NASA Artemis II?” for a direct Google results link and separately labeled live excerpts from DuckDuckGo and Wikipedia. A search request without a topic prompts for one in the same conversation.
+
+On Windows, **Coding stations** lists supported coding apps registered in the Start menu. With a draft in the composer, **Copy draft & open** puts it on your clipboard for you to paste into the selected app. For an in-chat review, type “Ask Antigravity to review …”. JARVIS runs the signed-in Antigravity CLI in sandboxed plan mode and uses the conversation’s registered project when available.
+
+## DeepAI Code provider
+
+For local chat, JARVIS prefers EEU’s Q4_K_M reduced-refusal edition of Qwen2.5-1.5B-Instruct when installed. The original weights serve as a fallback. Both use the same JARVIS conversation instructions and task router. [EEU model card](https://huggingface.co/EEU/EEU-Qwen2.5-1.5B-Instruct-abliterated)
+
+On this Windows installation, everyday chat runs on Qwen2.5 1.5B using the CPU-only llama.cpp runtime and model in `%LOCALAPPDATA%\Jarvis\local-chat`. JARVIS starts it on the first conversational request, limits inference and prompt processing to two low-priority threads, and releases the worker ten seconds after the last request. Set `"localChat": false` to use the configured DeepAI model for chat. Machines without the local runtime and weights also use DeepAI for chat.
+
+Searches such as “Google NASA Artemis II mission” retrieve web excerpts and numbered source links. Time, arithmetic and other direct commands run locally. Casual chat defaults to a phrase or a short sentence. Ask for more detail, examples, or a step-by-step explanation for a longer response. With automatic coding enabled, read-only reviews and code plans go to Antigravity when its Gemini usage windows each have more than 20% remaining. JARVIS considers the signed-in Codex CLI for debugging, refactors and multi-file changes. Routine coding goes to DeepAI. It uses the lowest remaining percentage across Codex usage windows reported within the previous hour and requires more than 20% remaining. Missing, expired or depleted readings select DeepAI. An in-progress coding action is never replayed on a different agent. Set `deepai.adaptiveCoding` to false to pin all coding to your selected DeepAI model.
+
+Set `"modelGateway": "deepai-code"` in `jarvis.config.json` to enable this routing. Install and sign in to DeepAI Code once so it creates its CLI launcher. JARVIS reuses the local server or starts it on loopback, then asks the CLI for a short-lived token scoped to reading and operating conversations. Tokens stay in backend memory.
+
+The default selection is DeepAI’s DeepSeek V4.1 Flash. To choose another hosted model, set `deepai.selection` to an object containing the installed provider’s `instanceId` and model slug in `model`. Set `deepai.workspaceRoot` to the project folder you want the agent to use. Relative workspace paths resolve against the config file. Without a configured workspace or registered project, JARVIS uses a dedicated folder under its data directory. Each JARVIS conversation resumes its corresponding DeepAI thread. Chat uses plan mode. Coding uses the approval-required runtime, with approvals and other interactive requests reviewed in DeepAI Code.
+
+Set `"modelGateway": "opencode"` and restart to use the OpenCode configuration described below.
+
 ---
 
-## 1. Unified Gateway Architecture
+## 1. OpenCode gateway architecture
 
 ```text
 User (Web UI / Voice / REST API)
@@ -31,7 +57,7 @@ User (Web UI / Voice / REST API)
 ### Core Architectural Principle
 **JARVIS itself does NOT directly call OpenAI, Anthropic, Groq, OpenRouter, or other external cloud providers for normal LLM execution.**
 
-The local OpenCode daemon is the single unified LLM gateway. OpenCode handles model discovery, provider credentials, free-tier access, tool execution, and server-side model routing. JARVIS communicates with the local OpenCode server as a client using standard OpenCode endpoints (`/api/session`, `/api/model`, `/api/event`).
+In OpenCode mode, the local OpenCode daemon is the model gateway. OpenCode handles model discovery, provider credentials, free-tier access, tool execution, and server-side model routing. JARVIS communicates with the local OpenCode server as a client using standard OpenCode endpoints (`/api/session`, `/api/model`, `/api/event`).
 
 No `FAST_MODEL_API_KEY` or `OPENAI_API_KEY` is required for standard operation.
 
@@ -46,7 +72,7 @@ No `FAST_MODEL_API_KEY` or `OPENAI_API_KEY` is required for standard operation.
 | **Primary Agents & Tools** | **OpenCode** | Managing agents (`build`, `plan`), registering workspace tools, executing file/terminal actions. |
 | **Security & Permissions** | **OpenCode** | Emitting permission requests, enforcing project security policies. |
 | **Intent Classification & Routing** | **JARVIS** | Classifying user intent into `DIRECT`, `SEARCH`, `FAST`, or `AGENT` without LLM overhead. |
-| **User Experience & Web UI** | **JARVIS** | Rendering the holographic HUD visualizer, real-time chat, model picker, and permission dialogs. |
+| **User Experience & Web UI** | **JARVIS** | Rendering the conversation workspace, assistant core, model picker, and permission dialogs. |
 | **Context & Memory Management** | **JARVIS** | Managing multi-turn conversation history, project context, and long-term user directives. |
 | **Session Mapping** | **JARVIS** | Persisting JARVIS session IDs and mapping them 1-to-1 with OpenCode session IDs. |
 | **Confirmation UX** | **JARVIS** | Catching `permission_request` events, prompting user for approval (`once`, `always`, `reject`). |

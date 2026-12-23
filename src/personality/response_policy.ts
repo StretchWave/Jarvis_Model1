@@ -16,11 +16,11 @@ export interface PolicyContext {
 }
 
 const DETAILED_TRIGGER_PATTERNS = [
-  /\bexplain\s+(?:in\s+detail|thoroughly|deeply|how|why)\b/i,
+  /\b(?:in (?:more )?detail|in depth|explain (?:thoroughly|deeply)|tell me more|go (?:deeper|into detail)|expand on|walk me through)\b/i,
   /\bstep[\s-]by[\s-]step\b/i,
   /\b(?:write|generate|refactor|debug|create)\s+(?:code|script|implementation|program|file|class|function)\b/i,
-  /\b(?:architecture|in-depth|breakdown|guide|tutorial|comprehensive)\b/i,
-  /\b(?:detailed|elaborate|analyze|list\s+all)\b/i,
+  /\b(?:in-depth|breakdown|comprehensive|detailed|elaborate|list\s+all)\b/i,
+  /\b(?:give|write|provide|show|make|create)\b.*\b(?:guide|tutorial|examples|story|essay|paragraphs|sentences|words)\b/i,
 ];
 
 const FILLER_PREFIX_REGEX = /^(?:(?:certainly|of course|sure thing|sure|right away|hello|good (?:morning|afternoon|evening)|greetings|absolutely)[,!]?(?:\s+(?:sir|there))?[\s,.:!–—]+)+/i;
@@ -34,13 +34,7 @@ const EMOJI_AND_DECORATIVE_REGEX = /[\u{1F300}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{26
 export function classifyConcisionLevel(prompt: string, context?: PolicyContext): ConcisionLevel {
   const clean = prompt.trim();
 
-  // If in voice call mode, default to MINIMAL unless explicitly requesting detailed explanation
-  if (context?.isVoice) {
-    for (const pat of DETAILED_TRIGGER_PATTERNS) {
-      if (pat.test(clean)) return "DETAILED";
-    }
-    return "MINIMAL";
-  }
+  if (/\b(?:briefly|one sentence|one word|short answer|keep it (?:brief|short)|no (?:details|explanation)|don.t elaborate)\b/i.test(clean)) return "MINIMAL";
 
   // Check for explicit detailed/code triggers
   for (const pat of DETAILED_TRIGGER_PATTERNS) {
@@ -49,12 +43,7 @@ export function classifyConcisionLevel(prompt: string, context?: PolicyContext):
     }
   }
 
-  // DIRECT and simple FAST queries default to MINIMAL
-  if (context?.route === "DIRECT") {
-    return "MINIMAL";
-  }
-
-  if (context?.route === "FAST" && clean.length < 60) {
+  if (context?.isVoice || context?.route === "DIRECT" || context?.route === "FAST") {
     return "MINIMAL";
   }
 
@@ -68,7 +57,8 @@ export function getConcisionDirective(level: ConcisionLevel, userTitle: string =
   if (level === "MINIMAL") {
     return `
 Strict Brevity Mandate:
-- Target 1 to 2 crisp, direct sentences.
+- Give the shortest complete answer. Use a word, a phrase, or one short sentence when enough. Stop there.
+- Follow an explicit request for a particular format or number of items. Skip greetings, examples, and follow-up questions unless needed.
 - Never open with filler greetings ("Certainly ${userTitle}", "Sure thing", "Hello", "Of course").
 - Never repeat or restate the user's question.
 - Do not use markdown headers or bullet points for simple single-fact answers.
@@ -79,7 +69,7 @@ Strict Brevity Mandate:
   if (level === "NORMAL") {
     return `
 Brevity Guidelines:
-- Answer directly in 2 to 4 sentences or concise paragraphs.
+- Complete the requested work. Report the result in one short sentence when possible.
 - Address the user respectfully as "${userTitle}" only when appropriate, without conversational padding.
 - Do not open with redundant filler ("Sure!", "I'd be glad to help").
 - Use bullet points or code blocks only when they genuinely improve clarity.

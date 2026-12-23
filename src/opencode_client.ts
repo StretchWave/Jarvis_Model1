@@ -268,6 +268,24 @@ export class OpenCodeClient {
   public spawnIfDown: boolean;
   private disableGlobalDiscovery: boolean;
   public legacyProtocolMode: boolean = false;
+  private promptSchema?: { service: string; flat: Promise<boolean> };
+
+  private async expectsFlatPrompt(): Promise<boolean> {
+    if (this.legacyProtocolMode) return true;
+    const info = this.serviceInfo || await this.resolveService();
+    if (!info) return false;
+    const service = [info.url, info.pid, info.version].join("|");
+    if (this.promptSchema?.service !== service) {
+      const flat = this.request("/openapi.json", { timeoutMs: this.connectTimeoutMs })
+        .then(spec => {
+          const route = spec?.paths?.["/api/session/{sessionID}/prompt"]?.post;
+          const schema = route?.requestBody?.content?.["application/json"]?.schema;
+          return Array.isArray(schema?.required) && schema.required.includes("text");
+        }).catch(() => false);
+      this.promptSchema = { service, flat };
+    }
+    return this.promptSchema.flat;
+  }
   private repliedPermissions: Set<string> = new Set<string>();
 
   constructor(
@@ -960,13 +978,13 @@ export class OpenCodeClient {
    * Sends only documented fields: { prompt: { text, files, agents }, delivery, resume }.
    */
   public async promptSession(sessionId: string, req: PromptSessionRequest, options: RequestOptions = {}): Promise<any> {
-    if (this.legacyProtocolMode) {
-      this.logger.info(`Legacy protocol mode active: sending unnested prompt payload to session ${sessionId}`);
+    if (await this.expectsFlatPrompt()) {
       const legacyPayload: Record<string, any> = {
         text: req.text,
         delivery: req.delivery || "steer",
       };
       if (req.files && req.files.length > 0) legacyPayload.files = req.files;
+      if (req.agents && req.agents.length > 0) legacyPayload.agents = req.agents;
       if (req.resume !== undefined) legacyPayload.resume = req.resume;
       return await this.request(`/api/session/${sessionId}/prompt`, {
         method: "POST",
@@ -1612,8 +1630,9 @@ export class OpenCodeClient {
         clearInterval(pollingInterval);
         pollingInterval = null;
       }
-      if (unsubscribeSSE) {
-        unsubscribeSSE();
+      if (unsubscribeSSE) unsubscribeSSE();
+      if (options?.signal?.aborted && state !== "completed") {
+        await this.interruptSession(sessionId);
       }
     }
   }

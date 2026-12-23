@@ -136,8 +136,15 @@ async function runPhase10Tests() {
   console.log("\n▶ Test 2: Canonical Prompt Payload & No Silent Fallback");
 
   let promptsReceived: any[] = [];
+  let advertisesFlatPrompt = false;
   const mockPort2 = 39851;
   const mockServer2 = http.createServer((req, res) => {
+    if (req.url === "/openapi.json" && advertisesFlatPrompt) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      const requestBody = { content: { "application/json": { schema: { required: ["text"] } } } };
+      res.end(JSON.stringify({ paths: { "/api/session/{sessionID}/prompt": { post: { requestBody } } } }));
+      return;
+    }
     if (req.url === "/api/health" || req.url === "/api/info") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, version: "2.1.0", pid: 1234 }));
@@ -150,7 +157,7 @@ async function runPhase10Tests() {
         const parsed = JSON.parse(b);
         promptsReceived.push(parsed);
         // Simulate a 400 response from modern server if schema is wrong, or 200 if valid
-        if (parsed.prompt && parsed.prompt.text) {
+        if (advertisesFlatPrompt ? parsed.text : parsed.prompt?.text) {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true }));
         } else {
@@ -180,6 +187,12 @@ async function runPhase10Tests() {
     "Sent canonical documented schema: { prompt: { text } }"
   );
   assert(promptsReceived[0].text === undefined, "Did not send legacy flat text field");
+
+  advertisesFlatPrompt = true;
+  const flatClient = new OpenCodeClient({ disableGlobalDiscovery: true }, logger);
+  flatClient.setServiceInfo({ url: `http://127.0.0.1:${mockPort2}`, pid: 1234, version: "2.2.5" });
+  await flatClient.promptSession("flat", { text: "hello flat" });
+  assert(promptsReceived.at(-1).text === "hello flat" && !promptsReceived.at(-1).prompt, "Uses the flat prompt schema advertised by a newer daemon");
 
   // Verify that an explicit 400 throws directly and does NOT silently retry
   let errorThrown: any = null;

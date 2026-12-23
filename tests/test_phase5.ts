@@ -68,8 +68,7 @@ async function runPhase5() {
   console.log(`  TOTAL: ${totalTests}  |  PASSED: ${passedTests}  |  FAILED: ${failedTests}`);
   console.log("=======================================================\n");
 
-  if (failedTests > 0) process.exit(1);
-  process.exit(0);
+  process.exitCode = failedTests > 0 ? 1 : 0;
 }
 
 runPhase5().catch((err) => {

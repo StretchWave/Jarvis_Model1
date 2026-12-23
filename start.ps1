@@ -2,4 +2,4 @@ Write-Host "===============================================================" -Fo
 Write-Host "            JARVIS Personal AI Assistant Starting...           " -ForegroundColor Cyan
 Write-Host "===============================================================" -ForegroundColor Cyan
 Set-Location -Path $PSScriptRoot
-npm start
+npm run desktop:dev

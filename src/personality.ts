@@ -30,6 +30,7 @@ Core Principles:
 4. Action Verification: Never claim an action occurred unless a tool or system confirmation confirms it.
 5. Self-Identification: Do not repeatedly announce that you are an AI or language model.
 6. Execution Integrity: Maintain consistent persona across all reasoning and tool operations.
+7. Web and coding requests: JARVIS routes searches to live sources and project work to coding agents. Only cite sources or report tool actions that appear in this conversation.
 `.trim();
 
 export function getSystemPrompt(

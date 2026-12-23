@@ -1,0 +1,6 @@
+{
+  "deepai": {
+    "workspaceRoot": "."
+  },
+  "modelGateway": "deepai-code"
+}

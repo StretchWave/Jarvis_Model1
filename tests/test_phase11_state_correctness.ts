@@ -361,6 +361,27 @@ async function runPhase11Tests() {
     createOpenCodeSession: true,
   });
 
+  const base = `http://127.0.0.1:${serverPort}`;
+  const ready = await fetch(base + "/api/health");
+  assert(ready.ok && (await ready.json()).status === "ready", "Desktop readiness endpoint is served");
+  const prompt = "Add task: Verify the workspace";
+  const reply = await fetch(base + "/api/chat/stream", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: session.id, prompt })
+  });
+  assert((await reply.text()).includes("Added to Tasks: Verify the workspace"), "Task directive confirms locally");
+  const history = await (await fetch(base + "/api/session/" + session.id + "/history")).json();
+  assert(history.turns.length === 2 && history.turns[0].content === prompt && history.turns[1].role === "assistant", "History restores the exchange in order");
+  const other = await core.sessionMgr.createSession({ title: "Another chat", category: "general" });
+  const emptyHistory = await (await fetch(base + "/api/session/" + other.id + "/history")).json();
+  assert(emptyHistory.turns.length === 0, "New conversations have independent history");
+  const { tasks } = await (await fetch(base + "/api/tasks")).json();
+  const task = tasks.find(t => t.title === "Verify the workspace");
+  assert(!!task, "Workspace task endpoint returns the saved task");
+  const changed = await fetch(base + "/api/tasks/" + task.id + "/completed", { method: "POST" });
+  assert(changed.ok && core.memoryMgr.listTasks("completed").some(t => t.id === task.id), "Completing a task persists the change");
+  assert((await fetch(base + "/api/projects")).ok, "Registered projects are available in the workspace");
+
   // Test 4a: Session-only model switch (POST /api/session/:id/model)
   const sessionModelRes = await fetch(`http://127.0.0.1:${serverPort}/api/session/${session.id}/model`, {
     method: "POST",

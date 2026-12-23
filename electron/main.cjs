@@ -34,9 +34,11 @@ const {
   Notification,
   dialog,
   nativeImage,
+  shell,
 } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const execFile = require("node:util").promisify(require("node:child_process").execFile);
 const { waitForServerReady } = require("./readiness.cjs");
 
 let mainWindow = null;
@@ -61,8 +63,10 @@ function startBackend() {
   try {
     backendChild = utilityProcess.fork(backendScript, [], {
       execArgv: ["--experimental-strip-types"],
+      cwd: app.isPackaged && !fs.existsSync(path.join(process.cwd(), ".jarvis_data", "jarvis.db")) ? app.getPath("userData") : process.cwd(),
       env: {
         ...process.env,
+        JARVIS_MODEL_GATEWAY: process.env.JARVIS_MODEL_GATEWAY || require("../package.json").jarvisDefaultGateway || "opencode",
         JARVIS_PORT: String(DEFAULT_PORT),
         JARVIS_HOST: HOST,
       },
@@ -90,7 +94,6 @@ function startBackend() {
       if (!isQuitting && !backendRestarting) {
         handleBackendCrash(code);
       }
-      backendRestarting = false;
     });
   } catch (err) {
     console.error("[Electron] Failed to fork backend utilityProcess:", err);
@@ -98,29 +101,21 @@ function startBackend() {
   }
 }
 
-function stopBackend() {
-  if (backendChild) {
-    console.log("[Electron] Stopping JARVIS backend utilityProcess...");
-    try {
-      backendChild.postMessage({ type: "shutdown" });
-      setTimeout(() => {
-        if (backendChild) {
-          backendChild.kill();
-          backendChild = null;
-        }
-      }, 1500);
-    } catch (e) {
-      console.error("[Electron] Error signaling backend stop:", e);
-      backendChild.kill();
-      backendChild = null;
-    }
-  }
+async function stopBackend() {
+  const child = backendChild;
+  if (!child) return;
+  await new Promise(resolve => {
+    const timeout = setTimeout(() => child.kill(), 1500);
+    child.once("exit", () => { clearTimeout(timeout); resolve(); });
+    try { child.postMessage({ type: "shutdown" }); }
+    catch { child.kill(); }
+  });
 }
 
 async function restartBackend() {
+  if (backendRestarting) return;
   backendRestarting = true;
-  stopBackend();
-  await new Promise((r) => setTimeout(r, 600));
+  await stopBackend();
 
   startBackend();
   try {
@@ -130,7 +125,7 @@ async function restartBackend() {
     }
   } catch (err) {
     handleBackendCrash(-1, "Backend restart timed out.");
-  }
+  } finally { backendRestarting = false; }
 }
 
 function handleBackendCrash(code, details = "") {
@@ -176,6 +171,13 @@ function createWindow() {
     show: false,
   });
 
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(console.error);
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (new URL(url).origin !== SERVER_URL) event.preventDefault();
+  });
   mainWindow.loadURL(SERVER_URL);
 
   mainWindow.once("ready-to-show", () => {
@@ -275,6 +277,34 @@ function registerShortcuts() {
 }
 
 // IPC Handlers
+const codingAppNames = ["OpenCode", "Antigravity", "Freebuff", "DeepAI Code", "ADCode"];
+let codingApps;
+async function installedCodingApps() {
+  if (process.platform !== "win32") return [];
+  codingApps ??= (async () => {
+    const powershell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const { stdout } = await execFile(powershell, ["-NoProfile", "-NonInteractive", "-Command",
+      "Get-StartApps | Where-Object Name -in 'OpenCode','Antigravity','Freebuff','DeepAI Code','ADCode' | Select-Object Name,AppID | ConvertTo-Json -Compress"],
+      { windowsHide: true, timeout: 15000 });
+    const apps = [JSON.parse(stdout.trim() || "[]")].flat();
+    return codingAppNames.flatMap(name => {
+      const match = apps.find(a => a.Name === name && a.AppID === "Google.Antigravity") || apps.find(a => a.Name === name);
+      return match ? [{ name, appId: match.AppID }] : [];
+    });
+  })().catch(error => { codingApps = undefined; throw error; });
+  return codingApps;
+}
+ipcMain.handle("coding-apps:list", async () => (await installedCodingApps()).map(app => app.name));
+ipcMain.handle("coding-apps:open", async (event, name) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame || !codingAppNames.includes(name)) throw new Error("Unknown coding app.");
+  const entry = (await installedCodingApps()).find(app => app.name === name);
+  if (!entry) throw new Error("This app is unavailable.");
+  const explorer = path.join(process.env.SystemRoot, "explorer.exe");
+  // Windows resolves registered desktop shortcuts and packaged apps using the same AppsFolder identifier.
+  const child = require("node:child_process").spawn(explorer, ["shell:AppsFolder\\" + entry.appId], { windowsHide: true, stdio: "ignore" });
+  await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+  child.unref();
+});
 ipcMain.on("window-minimize", () => mainWindow?.minimize());
 ipcMain.on("window-maximize", () => {
   if (!mainWindow) return;
@@ -333,7 +363,6 @@ app.on("before-quit", () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     isQuitting = true;
-    stopBackend();
     app.quit();
   }
 });

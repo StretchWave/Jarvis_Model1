@@ -19,6 +19,7 @@ function waitForServerReady(statusUrl, timeoutMs = 15000, intervalMs = 250) {
   return new Promise((resolve, reject) => {
     function check() {
       const req = http.get(statusUrl, { timeout: 1500 }, (res) => {
+        res.resume();
         if (res.statusCode === 200) {
           resolve(true);
         } else if (Date.now() - startTime >= timeoutMs) {
@@ -36,14 +37,7 @@ function waitForServerReady(statusUrl, timeoutMs = 15000, intervalMs = 250) {
         }
       });
 
-      req.on("timeout", () => {
-        req.destroy();
-        if (Date.now() - startTime >= timeoutMs) {
-          reject(new Error(`Server check timed out after ${timeoutMs}ms`));
-        } else {
-          setTimeout(check, intervalMs);
-        }
-      });
+      req.on("timeout", () => req.destroy(new Error("Readiness check timed out")));
     }
 
     check();

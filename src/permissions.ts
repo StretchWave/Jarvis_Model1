@@ -59,6 +59,7 @@ export class PermissionManager {
       act === "create_file" ||
       act === "delete_file" ||
       act === "move_file" ||
+      act === "app_close" ||
       act === "lock_pc" ||
       act === "run_shell_command"
     ) {

@@ -125,7 +125,7 @@ async function runTests() {
   await test("getConcisionDirective produces targeted instructions", () => {
     const minimal = getConcisionDirective("MINIMAL", "Sir");
     assert.ok(minimal.includes("Strict Brevity Mandate"));
-    assert.ok(minimal.includes("Target 1 to 2 crisp"));
+    assert.ok(minimal.includes("shortest complete answer"));
 
     const normal = getConcisionDirective("NORMAL", "Sir");
     assert.ok(normal.includes("Brevity Guidelines"));

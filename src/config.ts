@@ -29,6 +29,9 @@ export interface FallbackProviderConfig {
 }
 
 export interface JarvisConfig {
+  modelGateway?: "opencode" | "deepai-code";
+  localChat?: boolean;
+  deepai?: { workspaceRoot?: string; selection?: { instanceId: string; model: string }; adaptiveCoding?: boolean };
   version: string;
   port: number;
   host: string;
@@ -122,6 +125,7 @@ export function getDefaultConfig(): JarvisConfig {
 
   return {
     version: "1.0.0",
+    modelGateway: process.env.JARVIS_MODEL_GATEWAY === "deepai-code" ? "deepai-code" : "opencode",
     port: 31415,
     host: "127.0.0.1",
     dataDir: defaultDataDir,

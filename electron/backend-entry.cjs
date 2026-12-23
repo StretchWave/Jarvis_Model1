@@ -6,6 +6,7 @@
  */
 
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 const port = process.env.JARVIS_PORT ? parseInt(process.env.JARVIS_PORT, 10) : 31415;
 const host = process.env.JARVIS_HOST || "127.0.0.1";
@@ -17,8 +18,8 @@ async function startServer() {
   console.log(`[Backend-Entry] Initializing JARVIS Core backend on ${host}:${port}...`);
   try {
     // Dynamically load the TypeScript core module using Node's native strip-types support
-    const { JarvisCore } = await import(path.resolve(__dirname, "../src/core.ts"));
-    const { JarvisServer } = await import(path.resolve(__dirname, "../src/ui/server.ts"));
+    const { JarvisCore } = await import(pathToFileURL(path.resolve(__dirname, "../src/core.ts")).href);
+    const { JarvisServer } = await import(pathToFileURL(path.resolve(__dirname, "../src/ui/server.ts")).href);
 
     coreInstance = new JarvisCore();
     await coreInstance.initialize();

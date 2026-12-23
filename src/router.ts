@@ -38,8 +38,33 @@ export interface RoutingDecision {
   reason: string;
   directAction?: DirectAction;
   searchQuery?: string;
+  google?: boolean;
+  codingStation?: "antigravity";
+  reviewOnly?: boolean;
   latencyMs: number;
 }
+
+// Keep the topic's original spelling. Strip only command wording, never arbitrary mentions of Google.
+function explicitSearch(raw: string) {
+  const request = raw.trim()
+    .replace(/^(?:(?:hey[, ]+)?jarvis[, ]+)?(?:(?:hey[, ]+)|(?:please\s+)|(?:(?:can|could|would|will) you\s+)|(?:i (?:want|need) you to\s+))*/i, "")
+    .replace(/^use google to (?:look up|find|search(?: for)?)(?=\s|$)|^(?:do|run) (?:a )?google search\b/i, "google")
+    .replace(/[?.!]+$/, "").trim();
+  if (/^google (?:chrome|drive|docs|maps|sheets|photos) (?:is|was|keeps|won't|doesn't)\b/i.test(request)) return;
+  const target = "(?:google|(?:the )?(?:web|internet)|online)";
+  const onTarget = "(?:(?:on|in|using|with)\\s+)?" + target;
+  const trailing = request.match(new RegExp("^(?:search(?:ing)?(?: for)?|look up|find)\\s+(.+?)\\s+" + onTarget + "$", "i"));
+  const leading = request.match(new RegExp("^(?:open google and (?:search|look)|search(?:ing)?(?:\\s+" + onTarget + ")?|look\\s+" + onTarget + "|google(?: search)?|look up|find sources)(?=$|[\\s:])(?:\\s+(?:for|about|on))?[:,\\s]*(.*)$", "i"));
+  const suffix = request.match(/^(.+?)[,?!;.]?\s+(?:(?:please |by )?(?:search(?:ing)?|look(?:ing)? (?:it |this )?up)(?: (?:it|this|that))? (?:on|in|using) google|(?:on|using) google)$/i);
+  if (!trailing && !leading && !suffix) return;
+  // A bare 'search' of a repository belongs to the coding agent.
+  if (/^search(?:ing)?\s+(?:this|the|my)\s+(?:repo(?:sitory)?|codebase|project|file)\b/i.test(request)) return;
+  const beforeTarget = trailing?.[1];
+  const query = (beforeTarget && !/^(?:on|in|with|using)$/i.test(beforeTarget) ? beforeTarget : leading?.[1] ?? suffix?.[1] ?? "").replace(/[, ]+please$/i, "").trim();
+  return { query, google: /\bgoogle\b/i.test(request), reason: "Explicit web search prefix" };
+}
+
+export const topicRequest = "What would you like me to search for?";
 
 export class Router {
   private agentWeight: number = 0.5;
@@ -59,6 +84,9 @@ export class Router {
     const startTime = performance.now();
     const text = input.trim();
     const lower = text.toLowerCase();
+    if (/^(?:(?:please )?(?:ask|use) antigravity (?:to |for )?|antigravity[:,]\s*)/i.test(text) || /^(?:review|plan|audit)\b.*\bwith antigravity[.!]?$/i.test(text)) {
+      return { route: "AGENT", confidence: 1, codingStation: "antigravity", reason: "Antigravity requested in plan mode", latencyMs: performance.now() - startTime };
+    }
 
     // 1. DIRECT PATH CHECKS (Deterministic PC & System operations)
     const directAction = this.matchDirectAction(text, lower);
@@ -74,23 +102,25 @@ export class Router {
 
     // 2. SEARCH PATH CHECKS (Fresh real-time / web factual queries)
     const searchMatch = this.matchSearchIntent(text, lower);
-    if (searchMatch) {
+    const agentMatch = this.matchAgentIntent(text, lower);
+    if (searchMatch && (!agentMatch || searchMatch.reason === "Explicit web search prefix")) {
       return {
         route: "SEARCH",
         confidence: 0.92,
         reason: searchMatch.reason,
         searchQuery: searchMatch.query,
+        google: searchMatch.google,
         latencyMs: performance.now() - startTime,
       };
     }
 
     // 3. AGENT PATH CHECKS (Deep reasoning, coding, repo analysis, multi-step execution)
-    const agentMatch = this.matchAgentIntent(text, lower);
     if (agentMatch) {
       return {
         route: "AGENT",
         confidence: 0.90,
         reason: agentMatch.reason,
+        reviewOnly: agentMatch.reviewOnly,
         latencyMs: performance.now() - startTime,
       };
     }
@@ -105,6 +135,8 @@ export class Router {
   }
 
   private matchDirectAction(raw: string, lower: string): DirectAction | null {
+    const openGoogle = raw.match(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?open google and (?:search(?: for)?|look up)\s+(.+?)\s*[?!.]?$/i);
+    if (openGoogle) return { type: "web_open", payload: { url: "https://www.google.com/search?q=" + encodeURIComponent(openGoogle[1].trim()) } };
     // Time & Date
     if (/^(what('?s| is) the (current )?time\??|what time is it\??|tell me the time)$/i.test(lower)) {
       return { type: "time" };
@@ -182,17 +214,17 @@ export class Router {
     return null;
   }
 
-  private matchSearchIntent(raw: string, lower: string): { query: string; reason: string } | null {
-    // Explicit web search commands
-    const searchPrefix = lower.match(/^(?:search (?:the )?web for|google|search for|look up|search:)\s+(.+)$/i);
-    if (searchPrefix) {
-      return { query: searchPrefix[1].trim(), reason: "Explicit web search prefix" };
-    }
+  private matchSearchIntent(raw: string, lower: string): { query: string; reason: string; google?: boolean } | null {
+    const command = explicitSearch(raw);
+    if (command) return command;
 
     // Temporal freshness queries (latest, current, today, news, update)
     const freshPattern = /\b(latest|current price|stock price|who won|next update|patch notes|release date of|weather (?:in|for|today)|breaking news)\b/i;
     if (freshPattern.test(lower)) {
       return { query: raw.trim(), reason: `Matches fresh factual information pattern (${freshPattern.exec(lower)?.[0]})` };
+    }
+    if (/\b(?:as of today|currently|current (?:president|ceo|version)|today.s (?:news|forecast|price)|with (?:sources|citations))\b/i.test(lower)) {
+      return { query: raw.trim(), reason: "Requires current or sourced information" };
     }
 
     // Specific driver / version inquiries (e.g., "latest RTX 4050 driver", "current Nvidia driver")
@@ -203,7 +235,21 @@ export class Router {
     return null;
   }
 
-  private matchAgentIntent(raw: string, lower: string): { reason: string } | null {
+  private matchAgentIntent(raw: string, lower: string): { reason: string; reviewOnly?: boolean } | null {
+    const request = lower.split(/```/)[0];
+    const workspace = /\b(?:code|repo(?:sitory)?|workspace|codebase|project|app|patch|changes|diff|module|script|function|class|api|endpoint|migration|implementation|component|files?|dependencies|javascript|python|typescript)\b|\w+\.(?:tsx?|jsx?|py|rs|go|cpp)\b/.test(request);
+    const conceptual = /^(?:what (?:is|are|does)|what.s|why (?:is|are)|how (?:does|do))\b/.test(request)
+      && !/\b(?:this|my|our|attached|these)\b/.test(request);
+    if (conceptual) return null;
+    const review = /\b(?:review|audit|inspect|assess|evaluate|plan|outline|analy[sz]e)\b/.test(request)
+      || /\bexplain\b.*\b(?:this|my|our|attached|following)\b/.test(request);
+    const writes = /(?:^|[.;]\s*|\b(?:and|then|also)\s+)(?:(?:can you|please|now)\s+)*(?:fix|edit|patch|implement|update|apply|build|refactor|debug|run|change|write|commit|deploy)\b/.test(request);
+    if (review && workspace && !writes) return { reason: "Review or planning task", reviewOnly: true };
+    if (writes && workspace) return { reason: "Coding task with requested changes" };
+    if (/^search (?:this|the|my) (?:repo(?:sitory)?|codebase|project|file)\b/i.test(lower)) return { reason: "Workspace search" };
+    if (/\b(?:fix|create|build|update|migrate|upgrade|test|inspect|review)\b.*\b(?:repo|repository|codebase|app|application|function|script|endpoint|tests?|component|dependencies|code|\w+\.(?:ts|tsx|js|jsx|py|rs|go|cpp))\b/i.test(lower)) {
+      return { reason: "Coding or workspace task" };
+    }
     // Coding & Repository Operations
     const codingKeywords = [
       "inspect my project",
