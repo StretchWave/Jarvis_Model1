@@ -1,3 +1,4 @@
+import { rejectHostExecution } from "../sandbox/policy.ts";
 import path from "node:path";
 import os from "node:os";
 import { promises as fs } from "node:fs";
@@ -18,7 +19,14 @@ interface CatalogProvider {
   enabled: boolean;
   status: string;
   auth?: { status: string };
-  models?: { slug: string; name: string; isDefault?: boolean }[];
+  models?: {
+    slug: string;
+    name: string;
+    isDefault?: boolean;
+    contextWindow?: number;
+    theosPerRequest?: string | number;
+    capabilities?: Record<string, unknown>;
+  }[];
   usageLimits?: { checkedAt: string; windows: { usedPercent: number; resetsAt?: string }[] };
 }
 
@@ -167,6 +175,104 @@ export class DeepAICodeProvider implements ModelProvider {
     return { ok, name: this.name, model: model?.name || this.selection.model, codexRemaining: this.adaptiveCoding ? availableCodex(config.providers)?.percent : undefined, error: ok ? undefined : provider?.message || "Selected DeepAI model is unavailable." };
   }
 
+  async getProviderCatalog(signal?: AbortSignal): Promise<CatalogProvider[]> {
+    const config = await this.rpc("server.getConfig", {}, signal);
+    return Array.isArray(config?.providers) ? config.providers : [];
+  }
+
+  getLauncherPath(): string {
+    return path.join(launcherDir, process.platform === "win32" ? "deepai.cmd" : "deepai");
+  }
+
+  async interruptThread(threadId: string, runId: string, reason = "Cancelled by JARVIS"): Promise<void> {
+    await this.dispatch("run.interrupt", { threadId, runId, reason });
+  }
+
+  async *chatWithSelection(
+    input: ChatInput,
+    selectionOverride?: { instanceId: string; model: string },
+    signal?: AbortSignal
+  ): AsyncIterable<ChatEvent> {
+    rejectHostExecution();
+    if (!selectionOverride) {
+      yield* this.chat(input, signal);
+      return;
+    }
+    const workspace = path.resolve(input.workspace || this.workspace);
+    const selection = selectionOverride;
+    const prompt = input.messages.at(-1)?.content || "";
+    const threadKey = [workspace, input.sessionId || randomUUID(), selection.instanceId, selection.model];
+    const threadId = "jarvis-" + createHash("sha256").update(JSON.stringify(threadKey)).digest("hex").slice(0, 32);
+    if (this.busy.has(threadId)) { yield { type: "error", error: "A response is already running in this conversation." }; return; }
+    this.busy.add(threadId);
+    const messageId = randomUUID();
+    let dispatched = false;
+    let finished = false;
+    let run: Run | undefined;
+    try {
+      const mode = input.agent ? "default" : "plan";
+      const previous = await this.projection(threadId, signal);
+      const message = { messageId, text: prompt, attachments: [] };
+      if (!prompt.trim()) throw new Error("A prompt is required.");
+      if (previous) {
+        if (previous.runs.some(r => ["preparing", "starting", "running", "waiting", "queued"].includes(r.status))) {
+          throw new Error("Finish the active turn in DeepAI Code before sending another.");
+        }
+        if (previous.thread.interactionMode !== mode) {
+          await this.dispatch("thread.interaction-mode.set", { threadId, interactionMode: mode }, signal);
+        }
+        signal?.throwIfAborted();
+        dispatched = true;
+        await this.dispatch("message.dispatch", { threadId, ...message, createdBy: "user", creationSource: "server", modelSelection: selection, dispatchMode: { type: "start_immediately" } });
+      } else {
+        const projectId = await this.project(workspace, signal);
+        signal?.throwIfAborted();
+        dispatched = true;
+        await this.rpc("orchestration.launchThread", { threadId, projectId, commandId: randomUUID(), title: prompt.slice(0, 80) || "JARVIS", generateTitle: false, workspaceStrategy: { type: "root" }, modelSelection: selection, runtimeMode: "approval-required", interactionMode: mode, initialMessage: message });
+      }
+      let emitted = "";
+      let waiting = false;
+      const timeout = AbortSignal.timeout(10 * 60000);
+      const stop = signal ? AbortSignal.any([timeout, signal]) : timeout;
+      while (true) {
+        const state = await this.projection(threadId, stop);
+        if (!state) throw new Error("The DeepAI conversation disappeared.");
+        run = state.runs.find(r => r.userMessageId === messageId);
+        if (run) {
+          const answer = state.messages.filter(m => m.runId === run!.id && m.role === "assistant").map(m => m.text).join("\n\n");
+          if (answer.length > emitted.length && answer.startsWith(emitted)) {
+            yield { type: "token", text: answer.slice(emitted.length) };
+            emitted = answer;
+          }
+          if (run.status === "completed") {
+            finished = true;
+            if (!answer) throw new Error("DeepAI completed the turn without a text reply.");
+            yield { type: "done", fullText: answer };
+            return;
+          }
+          if (["interrupted", "failed", "cancelled", "rolled_back"].includes(run.status)) {
+            finished = true;
+            throw new Error(run.failure?.message || state.attempts.find(a => a.runId === run!.id)?.failure?.message || "DeepAI run " + run.status);
+          }
+          const needsInput = state.runtimeRequests.some(request => request.status === "pending" && (!request.runId || request.runId === run?.id));
+          if (needsInput && !waiting) yield { type: "progress", text: "DeepAI Code is waiting for your approval or input. Review the request in DeepAI Code." };
+          waiting = needsInput;
+        }
+        await delay(450, undefined, { signal: stop });
+      }
+    } catch (err) {
+      if (!signal?.aborted) yield { type: "error", error: err instanceof Error ? err.message : "DeepAI Code failed." };
+    } finally {
+      try {
+        if (dispatched && !finished) {
+          run ??= (await this.projection(threadId))?.runs.find(r => r.userMessageId === messageId);
+          if (run) await this.dispatch("run.interrupt", { threadId, runId: run.id, reason: "JARVIS stopped the response" });
+        }
+      } catch {}
+      this.busy.delete(threadId);
+    }
+  }
+
   async health() { try { return (await this.inspect()).ok; } catch { return false; } }
 
   private async projection(threadId: string, signal?: AbortSignal): Promise<Projection | null> {
@@ -198,6 +304,7 @@ export class DeepAICodeProvider implements ModelProvider {
   }
 
   async *chat(input: ChatInput, signal?: AbortSignal): AsyncIterable<ChatEvent> {
+    rejectHostExecution();
     const workspace = path.resolve(input.workspace || this.workspace);
     let selection = this.selection;
     const prompt = input.messages.at(-1)?.content || "";

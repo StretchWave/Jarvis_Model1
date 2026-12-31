@@ -39,8 +39,10 @@ export interface RoutingDecision {
   directAction?: DirectAction;
   searchQuery?: string;
   google?: boolean;
-  codingStation?: "antigravity";
+  codingStation?: "antigravity" | "codex" | "opencode" | "deepai-code" | "adcode" | "freebuff";
   reviewOnly?: boolean;
+  orchestrate?: boolean;
+  researchThenBuild?: boolean;
   latencyMs: number;
 }
 
@@ -84,8 +86,48 @@ export class Router {
     const startTime = performance.now();
     const text = input.trim();
     const lower = text.toLowerCase();
-    if (/^(?:(?:please )?(?:ask|use) antigravity (?:to |for )?|antigravity[:,]\s*)/i.test(text) || /^(?:review|plan|audit)\b.*\bwith antigravity[.!]?$/i.test(text)) {
-      return { route: "AGENT", confidence: 1, codingStation: "antigravity", reason: "Antigravity requested in plan mode", latencyMs: performance.now() - startTime };
+    if (/^(?:(?:please )?(?:ask|use|tell|have) antigravity (?:to |for )?|antigravity[:,]\s*)/i.test(text) || /^(?:review|plan|audit)\b.*\bwith antigravity[.!]?$/i.test(text)) {
+      const wantsEdit = /\b(?:fix|edit|patch|implement|update|apply|build|refactor|debug|write|create|modify|change)\b/i.test(text)
+        && !/\b(?:review|plan|audit|inspect|only)\b/i.test(text.split(/\band\b/i)[0]);
+      return {
+        route: "AGENT",
+        confidence: 1,
+        codingStation: "antigravity",
+        reviewOnly: !wantsEdit,
+        reason: wantsEdit ? "Explicitly assigned to Antigravity (edit mode)" : "Antigravity requested in plan mode",
+        latencyMs: performance.now() - startTime,
+      };
+    }
+    if (/^(?:(?:please )?(?:ask|use|tell|have) codex (?:to |for )?|codex[:,]\s*)/i.test(text)) {
+      return { route: "AGENT", confidence: 1, codingStation: "codex", reviewOnly: /\b(?:review|audit|plan)\b/i.test(text) && !/\b(?:fix|edit|implement|refactor|write|create)\b/i.test(text), reason: "Explicitly assigned to Codex", latencyMs: performance.now() - startTime };
+    }
+    if (/^(?:(?:please )?(?:ask|use|tell|have) opencode (?:to |for )?|opencode[:,]\s*)/i.test(text)) {
+      return { route: "AGENT", confidence: 1, codingStation: "opencode", reviewOnly: /\b(?:review|audit|plan)\b/i.test(text) && !/\b(?:fix|edit|implement|refactor|write|create)\b/i.test(text), reason: "Explicitly assigned to OpenCode", latencyMs: performance.now() - startTime };
+    }
+    if (/^(?:(?:please )?(?:ask|use|tell|have) deepai(?: code)? (?:to |for )?|deepai(?: code)?[:,]\s*)/i.test(text)) {
+      return { route: "AGENT", confidence: 1, codingStation: "deepai-code", reviewOnly: /\b(?:review|audit|plan)\b/i.test(text) && !/\b(?:fix|edit|implement|refactor|write|create)\b/i.test(text), reason: "Explicitly assigned to DeepAI Code", latencyMs: performance.now() - startTime };
+    }
+    if (/^(?:(?:please )?(?:ask|use|tell|have|send(?: this)? to) adcode\b|adcode[:,]\s*)/i.test(text)) {
+      return { route: "AGENT", confidence: 1, codingStation: "adcode", reason: "ADCode requested (manual-only desktop handoff)", latencyMs: performance.now() - startTime };
+    }
+    if (/^(?:(?:please )?(?:ask|use|tell|have|send(?: this)? to) freebu(?:ff|dd)\b|freebu(?:ff|dd)[:,]\s*)/i.test(text)) {
+      return { route: "AGENT", confidence: 1, codingStation: "freebuff", reason: "Freebuff requested (manual-only desktop handoff)", latencyMs: performance.now() - startTime };
+    }
+    if (/^(?:orchestrate|coordinate)\b/i.test(text)) {
+      return { route: "AGENT", confidence: 0.95, orchestrate: true, reason: "Multi-agent orchestration explicitly requested", latencyMs: performance.now() - startTime };
+    }
+
+    // Research -> Build pipeline ("Look up X, then implement/update Y")
+    const rtbMatch = text.match(/^(?:please )?(?:look up|research|search(?: the web)? for)\s+(.+?)\s*(?:,\s*|\s+)(?:and\s+)?then\s+(?:implement|build|update|fix|add|write|refactor|create)\b/i);
+    if (rtbMatch && rtbMatch[1].trim().length >= 3) {
+      return {
+        route: "AGENT",
+        confidence: 0.92,
+        researchThenBuild: true,
+        searchQuery: rtbMatch[1].trim(),
+        reason: "Research-then-build pipeline requested",
+        latencyMs: performance.now() - startTime,
+      };
     }
 
     // 1. DIRECT PATH CHECKS (Deterministic PC & System operations)

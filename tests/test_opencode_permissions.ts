@@ -435,8 +435,8 @@ async function runPermissionsTests() {
 
   // 4. Wait for execution to complete
   await processPromise;
-  assert(executionResumedAfterReply === true, "Execution resumed after user approval");
-  assert(e2eDoneReceived === true, "Execution completed and emitted done event");
+  assert(Object.is(executionResumedAfterReply, true), "Execution resumed after user approval");
+  assert(Object.is(e2eDoneReceived, true), "Execution completed and emitted done event");
   assert(finalResponseText.includes("Deployment confirmed"), "Final response includes post-approval output");
   assert(e2eCore.getPendingPermissions().length === 0, "Pending permissions cleaned up after execution");
 

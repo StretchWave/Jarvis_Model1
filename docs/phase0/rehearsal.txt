@@ -1,0 +1,185 @@
+
+TAP version 13
+# Subtest: A count
+not ok 1 - A count
+  ---
+  duration_ms: 1.1976
+  type: 'test'
+  location: '[temp]/acceptance.mjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    2 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///[temp]/acceptance.mjs:7:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.start (node:internal/test_runner/test:1003:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+# Subtest: B wording
+not ok 2 - B wording
+  ---
+  duration_ms: 0.3023
+  type: 'test'
+  location: '[temp]/acceptance.mjs:11:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    '1' !== '1 completed'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '1 completed'
+  actual: '1'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///[temp]/acceptance.mjs:11:32)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+  ...
+# Subtest: C combined
+not ok 3 - C combined
+  ---
+  duration_ms: 0.1733
+  type: 'test'
+  location: '[temp]/acceptance.mjs:12:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    '2' !== '1 completed'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '1 completed'
+  actual: '2'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///[temp]/acceptance.mjs:12:33)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 0
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 97.464
+
+TAP version 13
+# Subtest: A count
+ok 1 - A count
+  ---
+  duration_ms: 0.6668
+  type: 'test'
+  ...
+# Subtest: B wording
+not ok 2 - B wording
+  ---
+  duration_ms: 0.6736
+  type: 'test'
+  location: '[temp]/acceptance.mjs:11:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    '1' !== '1 completed'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '1 completed'
+  actual: '1'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///[temp]/acceptance.mjs:11:32)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+  ...
+# Subtest: C combined
+not ok 3 - C combined
+  ---
+  duration_ms: 0.1425
+  type: 'test'
+  location: '[temp]/acceptance.mjs:12:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    '1' !== '1 completed'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '1 completed'
+  actual: '1'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///[temp]/acceptance.mjs:12:33)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 1
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 87.181
+
+TAP version 13
+# Subtest: A count
+ok 1 - A count
+  ---
+  duration_ms: 0.8817
+  type: 'test'
+  ...
+# Subtest: B wording
+ok 2 - B wording
+  ---
+  duration_ms: 0.1096
+  type: 'test'
+  ...
+# Subtest: C combined
+ok 3 - C combined
+  ---
+  duration_ms: 0.1656
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 97.7596

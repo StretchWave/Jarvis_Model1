@@ -1,3 +1,4 @@
+import { rejectHostExecution } from "../sandbox/policy.ts";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -11,18 +12,20 @@ const binary = path.join(os.homedir(), ".gemini", "bin", process.platform === "w
 export function reviewAllowance(report: string, now = Date.now()) {
   const windows = report.split(/\r?\n/).filter(line => /^Gemini Models\t/i.test(line));
   if (!windows.length) return;
+  const observed = [];
   let remaining = 100;
   let expires = now + 120000;
   for (const line of windows) {
-    const [, , percent, reset] = line.trim().split("\t");
+    const [, label, percent, reset] = line.trim().split("\t");
     if (!/^\d{1,3}%$/.test(percent || "")) return;
     const value = Number(percent.slice(0, -1));
     const deadline = Date.parse(reset);
     if (value > 100 || !(deadline > now)) return;
+    observed.push({label,remainingPct:value,resetsAt:new Date(deadline).toISOString()});
     remaining = Math.min(remaining, value);
     expires = Math.min(expires, deadline);
   }
-  return { remaining, expires };
+  return { remaining, expires, windows:observed, reset:Math.min(...observed.map(w=>Date.parse(w.resetsAt))) };
 }
 
 export class AntigravityReview implements ModelProvider {
@@ -46,6 +49,7 @@ export class AntigravityReview implements ModelProvider {
   }
 
   async *chat(input: ChatInput, signal?: AbortSignal): AsyncIterable<ChatEvent> {
+    rejectHostExecution();
     if (!await this.health()) {
       yield { type: "error", error: "The Antigravity CLI is unavailable. Open Antigravity from Coding stations." };
       return;

@@ -209,7 +209,7 @@ async function runPhase10Tests() {
   await new Promise<void>((r) => mockServerReject400.listen(mockPort400, "127.0.0.1", r));
 
   const clientReject = new OpenCodeClient({ connectTimeoutMs: 1000 }, logger);
-  clientReject.setServiceInfo({ url: `http://127.0.0.1:${mockPort400}`, pid: 999 });
+  clientReject.setServiceInfo({ url: `http://127.0.0.1:${mockPort400}`, pid: 999, version: "2.1.0" });
 
   try {
     await clientReject.promptSession("ses_err", { text: "fail test" });
@@ -324,7 +324,7 @@ async function runPhase10Tests() {
   await new Promise<void>((r) => mockServer4.listen(mockPort4, "127.0.0.1", r));
 
   const client4 = new OpenCodeClient({ connectTimeoutMs: 1500 }, logger);
-  client4.setServiceInfo({ url: `http://127.0.0.1:${mockPort4}`, pid: 1234 });
+  client4.setServiceInfo({ url: `http://127.0.0.1:${mockPort4}`, pid: 1234, version: "2.1.0" });
 
   let switchErr: any = null;
   try {
@@ -377,7 +377,7 @@ async function runPhase10Tests() {
   await new Promise<void>((r) => mockServer5.listen(mockPort5, "127.0.0.1", r));
 
   const client5 = new OpenCodeClient({ connectTimeoutMs: 1500 }, logger);
-  client5.setServiceInfo({ url: `http://127.0.0.1:${mockPort5}`, pid: 1234 });
+  client5.setServiceInfo({ url: `http://127.0.0.1:${mockPort5}`, pid: 1234, version: "2.1.0" });
 
   // First reply
   await client5.replyPermission("ses_p", "req_1", "once");
@@ -428,6 +428,7 @@ async function runPhase10Tests() {
   fs.writeFileSync(validConfigPath, JSON.stringify({
     dataDir: testDir,
     databasePath: apiDb,
+    opencode: { disableGlobalDiscovery: true, spawnIfDown: false, serviceFile },
     models: {
       fast: { providerID: "opencode", modelID: "mimo-v2.6-flash-free", variant: "default" },
       agent: { providerID: "opencode", modelID: "mimo-v2.6-flash-free", variant: "default", agentID: "build" },
@@ -438,12 +439,16 @@ async function runPhase10Tests() {
 
     core = new JarvisCore(validConfigPath);
     await core.initialize();
-    server = new JarvisServer(core, { port: 31499, host: "127.0.0.1" });
+    server = new JarvisServer(core, 31499, "127.0.0.1");
     await server.start();
 
-  const testSession = await core.sessionMgr.createSession({ title: "UI Switch Test" });
+  const testSession = await core.sessionMgr.createSession({ title: "UI Switch Test", category: "general" });
 
   // Test 7a: POST /api/session/:id/model (Session-Only switch)
+  // This API fixture runs after the earlier fake daemons have stopped.
+  core.opencode.createSession = async () => ({ id: "oc_ses_test" });
+  core.opencode.listAgents = async () => [{ id: "build", name: "Build", mode: "primary" }];
+  core.opencode.switchSessionAgent = async () => {};
   // Mock catalog on core.opencode
   (core.opencode as any).listModels = async () => [
     { providerID: "opencode", id: "model-a", modelID: "model-a", variants: ["default", "high"] },
@@ -458,7 +463,7 @@ async function runPhase10Tests() {
 
   const sessionModelRes = await fetch(`http://127.0.0.1:31499/api/session/${testSession.id}/model`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + server.accessKey },
     body: JSON.stringify({ providerID: "opencode", modelID: "model-a", variant: "high" }),
   });
   const sessionModelData = await sessionModelRes.json();
@@ -475,7 +480,7 @@ async function runPhase10Tests() {
   // Test 7b: POST /api/models with sessionId (Save & Switch)
   const saveSwitchRes = await fetch("http://127.0.0.1:31499/api/models", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + server.accessKey },
     body: JSON.stringify({
       fast: { providerID: "opencode", modelID: "model-b", variant: "default" },
       agent: { providerID: "opencode", modelID: "model-a", variant: "high", agentID: "build" },

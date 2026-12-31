@@ -15,28 +15,9 @@ export * from "./voice/voice_service.ts";
 export * from "./core.ts";
 export * from "./ui/server.ts";
 
-import { JarvisCore } from "./core.ts";
-import { JarvisServer } from "./ui/server.ts";
-
-const isMainModule = Boolean(
-  process.argv[1] &&
-  (process.argv[1].endsWith("index.ts") || process.argv[1].endsWith("index.js"))
-);
-
-if (isMainModule) {
-  const core = new JarvisCore();
-  core.initialize().then(async () => {
-    const server = new JarvisServer(core, core.config.port, core.config.host);
-    await server.start();
-    console.log("\n===============================================================");
-    console.log("            JARVIS Personal AI Assistant is ONLINE             ");
-    console.log(`            Dashboard: http://${core.config.host}:${core.config.port}            `);
-    console.log("===============================================================\n");
-  }).catch((err) => {
-    console.error("Failed to start Jarvis:", err);
-    try {
-      core.shutdown();
-    } catch {}
-    process.exit(1);
-  });
+export { startService } from "./service.ts";
+import { runService } from "./service.ts";
+import { pathToFileURL } from "node:url";
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  runService().catch(error=>{console.error(error.message);process.exitCode=1;});
 }

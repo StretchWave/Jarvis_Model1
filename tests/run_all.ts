@@ -53,6 +53,7 @@ const unitSuites: SuiteInfo[] = [
 
 const mockIntegrationSuites: SuiteInfo[] = [
   { file: "tests/test_adaptive_routing.ts", name: "Task assignment and quota reserves" },
+  { file: "tests/test_orchestration_and_cloud_router.ts", name: "Cloud Router, Model Registry & Worktree Orchestration" },
   { file: "tests/test_stream_completion.ts", name: "Reply streaming and completion" },
   { file: "tests/test_phase4_refactor.ts", name: "OpenCode Agent Loop & SSE Stream" },
   { file: "tests/test_phase5_refactor.ts", name: "Unified 4-Tier OpenCode Routing" },

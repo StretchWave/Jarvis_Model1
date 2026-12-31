@@ -362,7 +362,7 @@ export class VoiceService {
     const abortCtrl = new AbortController();
     this.activeAbortController = abortCtrl;
 
-    this.logger.debug(`Speaking: "${text.substring(0, 40)}..."`);
+    this.logger.debug("Speaking local reply");
     try {
       const activeProvider = this.customTTSProvided
         ? this.fallbackProvider

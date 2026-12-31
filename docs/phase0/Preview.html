@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS · Mission rehearsal</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1115;color:#f1f5f7;font:15px/1.55 "Segoe UI",sans-serif;--a:#75e1dc;--dim:#a7b4c1;--edge:#2b323c;--panel:#171c22}
+body[data-theme=Minimal]{background:#f6f7f9;color:#1c2530;--a:#006760;--dim:#536375;--edge:#d5dbe1;--panel:white}
+body[data-theme=Futuristic]{background:linear-gradient(90deg,#24ddea09 1px,transparent 1px),linear-gradient(#24ddea09 1px,transparent 1px),#041320;background-size:34px 34px;--a:#75efff;--panel:#091f30;--edge:#245068}
+button,select{font:inherit;background:var(--panel);color:inherit;border:1px solid var(--edge);border-radius:9px;padding:9px 15px;cursor:pointer}button:hover,select:hover,:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+header,footer,.row,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:17px 3%;border-bottom:1px solid var(--edge);background:var(--panel)}.brand{letter-spacing:4px;font-weight:700}header svg{color:var(--a)}.push{margin-left:auto}
+main{width:min(1140px,92%);margin:4vh auto}nav{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--edge)}nav button{border:none;border-radius:0;color:var(--dim);padding:10px 0 14px;background:none}nav [aria-current=true]{color:var(--a);box-shadow:0 2px var(--a)}
+.grid{display:grid;grid-template-columns:1fr 310px;gap:24px;align-items:start;margin:28px 0}.card,aside{background:var(--panel);padding:clamp(18px,2.4vw,32px);border:1px solid var(--edge);border-radius:16px}aside{padding:22px}
+h1{font-size:clamp(28px,3vw,40px);line-height:1.15;margin:9px 0 14px;letter-spacing:-1.2px}h2{font-size:19px;margin:12px 0}p,small,footer{color:var(--dim)}p{max-width:64ch}small,footer{font-size:13px}.tag{color:var(--a);font:600 12px Consolas,monospace;letter-spacing:1.5px;text-transform:uppercase}.yes{background:var(--a);color:#062220;border:0;font-weight:650}body[data-theme=Minimal] .yes{color:white}.danger{color:#ff978e}body[data-theme=Minimal] .danger{color:#a62e20}
+.line{display:flex;align-items:baseline;justify-content:space-between;gap:14px;border-bottom:1px solid var(--edge);padding:13px 0}.line:last-child{border:0}.line span{color:var(--dim)}.line b{text-align:right;font-weight:550}.box{padding:17px 20px;background:#8497af0d;border-left:3px solid var(--a);margin:20px 0;border-radius:2px 10px 10px 2px}.wave{height:66px;display:flex;align-items:center;justify-content:center;gap:4px;overflow:hidden}.wave i{background:var(--a);border-radius:3px;width:3px;flex:none}.row{margin-top:22px}code,pre{font:14px/1.6 Consolas,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}.card{min-width:0}footer{justify-content:space-between}details{margin-top:18px}summary{cursor:pointer;color:var(--a)}
+@media(max-width:850px){.grid{grid-template-columns:1fr}main{margin:20px auto}nav{gap:12px}.push{margin-left:0}header{gap:8px}header small{width:100%}}
+</style>
+<header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="14"/><path d="M5 16h6l3-8 4 16 3-8h6"/></svg>JARVIS</div><small>Design study · Simulated data only</small><select class="push" aria-label="Visual direction" onchange="document.body.dataset.theme=this.value"><option>Hybrid</option><option>Minimal</option><option>Futuristic</option></select><button onclick="go(0)">Reset</button><button id="pause" onclick="hold()">Pause</button><button class="danger" onclick="go(9)">Stop all</button></header>
+<main><nav aria-label="Start a scenario"></nav><div class="grid"><section class="card" aria-live="polite"></section><aside></aside></div><footer><span>Offline prototype · No microphone, API, file changes or live approvals</span><span>Phase 0 / 03 flows</span></footer></main>
+<script>
+const q=s=>document.querySelector(s),action=(label,n,primary=false)=>'<button class="'+(primary?'yes':'')+'" onclick="go('+n+')">'+label+'</button>',rows=a=>a.map(([k,v])=>'<div class="line"><span>'+k+'</span><b>'+v+'</b></div>').join(''),box=x=>'<div class="box">'+x+'</div>'
+let step=0,paused=false
+function hold(){paused=!paused;render()}
+function go(n){step=n;paused=false;render()}
+function render(){
+const n=step,active=n<3?0:n<5?3:5
+q('nav').innerHTML=[[0,'01   Start by voice'],[3,'02   Answer a blocker'],[5,'03   Review the handoff']].map(([i,l])=>'<button aria-current="'+(i===active)+'" onclick="go('+i+')">'+l+'</button>').join('')
+const wave='<div class="wave" aria-hidden="true">'+Array.from({length:56},(_,i)=>'<i style="height:'+(5+Math.abs(Math.sin(i*1.79)*Math.sin(i*.16))*54)+'px"></i>').join('')+'</div>'
+const diff='<pre>report.mjs\n− return rows.length\n+ return rows.filter(row =&gt; row.done === true).length\n\nlabel.mjs\n− return String(count)\n+ return count + " completed"</pre>'
+const screens=[
+['Assistant / Sample recording','What shall we build?',wave+box('“Jarvis, fix the completed count in Taskboard. Keep it free, and ask me about the wording.”'),action('Review mission',1,true)],
+['Draft / Taskboard','Check the boundaries',rows([['Project','Taskboard · isolated copy'],['Allowed files','report.mjs, label.mjs'],['Spend cap','₹0 · verified free only'],['Acceptance','3 checks + independent review']]),action('Start mission',2,true)+action('Back',0)],
+['Running / Assignment 01','The count is off by one.',box('The first check returned 2 instead of 1. The logic worker is checking which rows qualify.')+rows([['A · Count completed rows','Running'],['B · Choose label','Waiting for owner'],['C · Verify report','Depends on A + B']]),action('Open question',3,true)],
+['Inbox / Copy worker','How should the count read?',box('Only the label is waiting. The count fix can continue.')+rows([['Option A','1 completed'],['Option B','Completed · 1']]),action('Use “1 completed”',4,true)+action('Use “Completed · 1”',10)],
+['Reply delivered / B','The label task resumed.',box('Saved “1 completed” for task B. Task A kept its original job ID. The combined check will wait for both.'),action('Inspect handoff',5,true)],
+['Coordinator history / Term 2','A new lead took over.',rows([['01 · Groq','Limit reached during review'],['02 · Free CLI reviewer','Checkpoint accepted'],['Authority','Term 1 retired'],['Spend','₹0 · simulated']])+box('The reviewer received the same criteria and both job results. No worker was restarted.'),action('Inspect evidence',6,true)],
+['Candidate / Revision 03','Ready for your review',rows([['Count, label, combined report','3 of 3 passed'],['Independent check','Passed'],['Scope','2 permitted files']])+diff,action('Approve integration',7,true)+action('Reject candidate',8)],
+['Decision recorded','Approved in this rehearsal.',box('Only revision 03 was approved. Publication and deployment remain disabled.'),action('Restart rehearsal',0,true)],
+['Decision recorded','Candidate held back.',box('The original project is unchanged. The team can revise the candidate.'),action('Return to evidence',6)],
+['Stopped','All simulated work stopped.',box('No further assignments will be issued.'),action('Reset rehearsal',0,true)],
+['Reply delivered / B','The label task resumed.',box('Saved “Completed · 1” for B. The acceptance fixture must use this choice. Task A kept its original job ID.'),action('Replay default scenario',0,true)]]
+let [tag,title,content,buttons]=paused?['Paused','Dispatch paused.',box('Existing results are preserved. Resume to continue.'),'']:screens[n]
+q('#pause').textContent=paused?'Resume':'Pause';q('#pause').disabled=n===9
+q('section').innerHTML='<div class="tag">'+tag+'</div><h1>'+title+'</h1>'+content+'<div class="row">'+buttons+'</div>'
+q('aside').innerHTML='<div class="tag">Mission context</div><h2>Taskboard</h2>'+rows([['Lead',n>=5&&n<=8?'Free CLI':'Groq'],['Worker slots','1'],['Budget','₹0'],['Host access','Denied']])+'<details open><summary>Usage policy</summary><p>Keep 20% in reserve. If a weekly limit has 17% left, a fresh five-hour window cannot override it.</p></details>'
+}go(0)
+</script></html>

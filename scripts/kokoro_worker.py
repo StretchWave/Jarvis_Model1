@@ -22,6 +22,7 @@ import time
 # Reconfigure stdout/stderr for line-buffered UTF-8 output
 if hasattr(sys.stdout, "reconfigure"):
     try:
+        sys.stdin.reconfigure(encoding="utf-8")
         sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
         sys.stderr.reconfigure(encoding="utf-8", line_buffering=True)
     except Exception:
@@ -96,7 +97,7 @@ def main():
                 send_response({"id": req_id, "success": False, "error": "Empty text provided."})
                 continue
 
-            voice = req.get("voice", "bm_george")
+            voice = req.get("voice", "bm_lewis")
             speed = float(req.get("speed", 1.0))
             lang = req.get("lang", "en-gb" if voice.startswith("b") else "en-us")
 

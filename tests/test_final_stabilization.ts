@@ -274,6 +274,8 @@ async function runTests() {
   const initialConfig = getDefaultConfig();
   initialConfig.databasePath = path.join(testDir, "test.db");
   initialConfig.dataDir = testDir;
+  initialConfig.opencode.disableGlobalDiscovery = true;
+  initialConfig.opencode.spawnIfDown = false;
   initialConfig.opencode.serviceFile = serviceFile;
   initialConfig.models.fast = { providerID: "test-prov", modelID: "model-orig", variant: "default" };
   initialConfig.models.agent = { providerID: "test-prov", modelID: "model-orig", variant: "default", agentID: "architect" };
@@ -345,6 +347,7 @@ async function runTests() {
         path: reqPath,
         method,
         headers: {
+          Authorization: "Bearer " + jarvisServer.accessKey,
           ...(dataStr ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(dataStr) } : {})
         }
       }, (res) => {
@@ -605,7 +608,7 @@ async function runTests() {
   child.kill("SIGTERM");
   await new Promise(r => setTimeout(r, 200));
 
-  assert(childExited === true, "Child process terminated cleanly upon SIGTERM (no orphan process)");
+  assert(Object.is(childExited, true), "Child process terminated cleanly upon SIGTERM (no orphan process)");
 
   // -------------------------------------------------------------------------
   // 14. Packaging Configuration Validation

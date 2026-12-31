@@ -157,7 +157,7 @@ async function runResilienceTests() {
   serverMode = "standard_health";
   const h1 = await client.health();
   assert(h1.ok === true, "Standard /api/health succeeded");
-  assert(healthHit === true, "Queried /api/health directly");
+  assert(Object.is(healthHit, true), "Queried /api/health directly");
   assert(infoHit === false, "Did not query /api/info when /api/health was supported");
 
   // Mode 2: /api/health 404 -> fallback to /api/info
@@ -166,8 +166,8 @@ async function runResilienceTests() {
   serverMode = "fallback_info";
   const h2 = await client.health();
   assert(h2.ok === true, "Health succeeded via /api/info fallback");
-  assert(healthHit === true, "Queried /api/health first");
-  assert(infoHit === true, "Fell back to /api/info when /api/health returned 404");
+  assert(Object.is(healthHit, true), "Queried /api/health first");
+  assert(Object.is(infoHit, true), "Fell back to /api/info when /api/health returned 404");
 
   // Mode 3: Server 503 -> distinguishes server error from endpoint 404
   healthHit = false;
@@ -340,8 +340,8 @@ async function runResilienceTests() {
   // Reconciles model and agent at startup
     startupCore = new JarvisCore(coreConfigPath);
   await startupCore.initialize();
-  assert(switchModelCalled === true, "Startup reconciled model when mismatched");
-  assert(switchAgentCalled === true, "Startup reconciled agent when mismatched");
+  assert(Object.is(switchModelCalled, true), "Startup reconciled model when mismatched");
+  assert(Object.is(switchAgentCalled, true), "Startup reconciled agent when mismatched");
   startupCore.shutdown();
 
   // Test already correct: does not overwrite needlessly

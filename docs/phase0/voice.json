@@ -1,0 +1,46 @@
+{
+  "requests": [
+    {
+      "id": "bm_george",
+      "text": "The build's ready, sir. All twelve tests passed, and the last warning has finally taken the hint.",
+      "voice": "bm_george",
+      "speed": 1.0,
+      "lang": "en-gb"
+    },
+    {
+      "id": "bm_lewis",
+      "text": "The build's ready, sir. All twelve tests passed, and the last warning has finally taken the hint.",
+      "voice": "bm_lewis",
+      "speed": 1.0,
+      "lang": "en-gb"
+    },
+    {
+      "type": "shutdown"
+    }
+  ],
+  "results": [
+    {
+      "type": "ready",
+      "model": "kokoro-v0_19.onnx"
+    },
+    {
+      "id": "bm_george",
+      "success": true,
+      "sampleRate": 24000,
+      "durationSec": 5.653333333333333,
+      "latencyMs": 3967.440605163574
+    },
+    {
+      "id": "bm_lewis",
+      "success": true,
+      "sampleRate": 24000,
+      "durationSec": 5.994666666666666,
+      "latencyMs": 1865.9849166870117
+    },
+    {
+      "id": "synth_1798097992321",
+      "success": true,
+      "type": "shutdown_ack"
+    }
+  ]
+}

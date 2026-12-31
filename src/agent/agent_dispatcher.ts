@@ -1,3 +1,4 @@
+import { rejectHostExecution } from "../sandbox/policy.ts";
 /**
  * JARVIS Agent Mode Dispatcher
  * 
@@ -120,6 +121,7 @@ export class AgentDispatcher {
     projectId?: string,
     signal?: AbortSignal
   ): AsyncIterable<AgentEvent> {
+    rejectHostExecution();
     this.logger.info(`Starting Agent task in session ${jarvisSessionId}: "${userPrompt.substring(0, 60)}..."`);
     yield { type: "progress", message: "Connecting to OpenCode engine..." };
 

@@ -1,9 +1,108 @@
 {
-  "$schema": "Configuration options for JARVIS Personal Assistant",
+  "$schema": "Configuration options for JARVIS Cloud Intelligence & Multi-Agent Orchestrator",
   "modelGateway": "deepai-code",
   "version": "1.0.0",
   "port": 31415,
   "host": "127.0.0.1",
+  "router": {
+    "enabled": true,
+    "primary": {
+      "provider": "groq",
+      "baseURL": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
+      "apiKeyEnv": "GROQ_API_KEY",
+      "reasoningEffort": "low",
+      "freeTier": true
+    },
+    "fallbacks": [
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "qwen/qwen3.8-27b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "openai/gpt-oss-20b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "nvidia",
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "apiKeyEnv": "NVIDIA_API_KEY",
+        "freeTier": true
+      }
+    ],
+    "deadlineMs": 8500,
+    "freeOnly": true,
+    "cacheTtlMs": 300000,
+    "weights": {
+      "successRate": 0.35,
+      "taskSuitability": 0.25,
+      "remainingQuota": 0.2,
+      "latency": 0.15,
+      "cost": 0.05
+    }
+  },
+  "cloudChat": {
+    "enabled": true,
+    "primary": {
+      "provider": "groq",
+      "baseURL": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
+      "apiKeyEnv": "GROQ_API_KEY",
+      "reasoningEffort": "low",
+      "reasoningFormat": "hidden",
+      "freeTier": true
+    },
+    "fallbacks": [
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "qwen/qwen3.8-27b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "openai/gpt-oss-20b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "nvidia",
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "apiKeyEnv": "NVIDIA_API_KEY",
+        "freeTier": true
+      }
+    ],
+    "freeOnly": true
+  },
+  "orchestration": {
+    "enabled": true,
+    "automatic": true,
+    "mode": "auto",
+    "maxConcurrentWorkers": 3,
+    "requireApprovalForMainMerge": true,
+    "stationPreferences": {}
+  },
+  "agents": {
+    "discoveryTtlMs": 60000,
+    "reserveQuotaPct": 20
+  },
+  "opencode": {
+    "serviceFile": ""
+  },
   "models": {
     "fast": {
       "providerID": "opencode",
@@ -13,11 +112,9 @@
     "agent": {
       "providerID": "opencode",
       "modelID": "mimo-v2.6-flash-free",
-      "variant": "default"
+      "variant": "default",
+      "agentID": "build"
     }
-  },
-  "opencode": {
-    "serviceFile": ""
   },
   "personality": {
     "name": "JARVIS",
@@ -27,12 +124,5 @@
   "proactivePulse": {
     "enabled": false,
     "intervalMs": 600000
-  },
-  "fallbackProvider": {
-    "enabled": false,
-    "provider": "openai-compatible",
-    "model": "gpt-4o-mini",
-    "baseURL": "https://api.openai.com/v1",
-    "apiKeyEnv": "FAST_MODEL_API_KEY"
   }
 }

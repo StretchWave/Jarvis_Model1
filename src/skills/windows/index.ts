@@ -78,7 +78,7 @@ export const windowsSkill: Skill = {
       name: "Lock PC",
       description: "Lock the Windows workstation screen",
       permission: "SAFE",
-      execute: async () => DirectTools.lockPC(),
+      execute: async () => ({ success: false, message: "NOT_IMPLEMENTED: Screen locking is unavailable on this backend." }),
     },
   },
 };

@@ -52,8 +52,8 @@ async function runPhase1RefactorTests() {
 
   const cfg = getDefaultConfig();
   assert(cfg.fastModel.provider === "openai-compatible", "Production default provider is 'openai-compatible' (NOT 'mock')");
-  assert(cfg.fastModel.apiKeyEnv === "FAST_MODEL_API_KEY", "Default apiKeyEnv is 'FAST_MODEL_API_KEY'");
-  assert(typeof cfg.fastModel.baseURL === "string" && cfg.fastModel.baseURL.startsWith("http"), "Default baseURL points to valid HTTP endpoint");
+  assert(cfg.fastModel.apiKeyEnv === "GROQ_API_KEY", "Default apiKeyEnv is 'GROQ_API_KEY'");
+  assert(typeof cfg.fastModel.baseURL === "string" && cfg.fastModel.baseURL.startsWith("https://api.groq.com"), "Default baseURL points to Groq HTTPS endpoint");
 
   // -----------------------------------------------------------------
   // 2. Unconfigured Provider Rejection (No Canned Fallbacks)
@@ -86,7 +86,7 @@ async function runPhase1RefactorTests() {
   }
 
   assert(errorReported, "Chat yields explicit error when API key is missing");
-  assert(errorMsg.includes("FAST model is not configured"), `Error message is clear and transparent: "${errorMsg}"`);
+  assert(errorMsg.includes("Cloud model is not configured"), `Error message is clear and transparent: "${errorMsg}"`);
 
   // Verify JarvisCore with default unconfigured config reports error rather than mock text
   const unconfiguredConfigFile = path.join(testDir, "unconfigured_jarvis.json");

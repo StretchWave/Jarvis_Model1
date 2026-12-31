@@ -2,5 +2,123 @@
   "deepai": {
     "workspaceRoot": "."
   },
-  "modelGateway": "deepai-code"
+  "modelGateway": "deepai-code",
+  "models": {
+    "fast": {
+      "providerID": "opencode",
+      "modelID": "mimo-v2.6-flash-free",
+      "variant": "default"
+    },
+    "agent": {
+      "providerID": "opencode",
+      "modelID": "mimo-v2.6-flash-free",
+      "variant": "default",
+      "agentID": "build"
+    },
+    "agentWeight": 0.5
+  },
+  "router": {
+    "enabled": true,
+    "primary": {
+      "provider": "groq",
+      "baseURL": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
+      "apiKeyEnv": "GROQ_API_KEY",
+      "reasoningEffort": "low",
+      "freeTier": true
+    },
+    "fallbacks": [
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "qwen/qwen3.8-27b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "openai/gpt-oss-20b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "nvidia",
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "apiKeyEnv": "NVIDIA_API_KEY",
+        "freeTier": true
+      }
+    ],
+    "deadlineMs": 8500,
+    "freeOnly": true,
+    "cacheTtlMs": 300000,
+    "weights": {
+      "successRate": 0.35,
+      "taskSuitability": 0.25,
+      "remainingQuota": 0.2,
+      "latency": 0.15,
+      "cost": 0.05
+    }
+  },
+  "cloudChat": {
+    "enabled": true,
+    "primary": {
+      "provider": "groq",
+      "baseURL": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
+      "apiKeyEnv": "GROQ_API_KEY",
+      "reasoningEffort": "low",
+      "reasoningFormat": "hidden",
+      "freeTier": true
+    },
+    "fallbacks": [
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "qwen/qwen3.8-27b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "groq",
+        "baseURL": "https://api.groq.com/openai/v1",
+        "model": "openai/gpt-oss-20b",
+        "apiKeyEnv": "GROQ_API_KEY",
+        "reasoningEffort": "low",
+        "freeTier": true
+      },
+      {
+        "provider": "nvidia",
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "apiKeyEnv": "NVIDIA_API_KEY",
+        "freeTier": true
+      }
+    ],
+    "freeOnly": true
+  },
+  "orchestration": {
+    "enabled": true,
+    "automatic": true,
+    "allowHostAgents": true,
+    "allowSubscriptionStations": false,
+    "mode": "auto",
+    "maxConcurrentWorkers": 4,
+    "requireApprovalForMainMerge": true,
+    "stationPreferences": {},
+    "backgroundCoding": true,
+    "quietUntilComplete": true,
+    "allowedStations": [],
+    "strictFreeDeepAI": true,
+    "deepaiTransport": "cli",
+    "supervisorTimeoutMs": 60000,
+    "supervisorReasoningEffort": "medium",
+    "maxContinuationTurnsPerTask": 5,
+    "maxGlobalRounds": 10,
+    "maxNoProgressRepeats": 2
+  }
 }

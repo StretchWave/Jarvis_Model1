@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("desktopAPI", {
   isDesktop: true,
   listCodingApps: () => ipcRenderer.invoke("coding-apps:list"),
   openCodingApp: id => ipcRenderer.invoke("coding-apps:open", id),
+  pickFolder: () => ipcRenderer.invoke("dialog:pick-folder"),
   minimize: () => ipcRenderer.send("window-minimize"),
   maximize: () => ipcRenderer.send("window-maximize"),
   close: () => ipcRenderer.send("window-close"),

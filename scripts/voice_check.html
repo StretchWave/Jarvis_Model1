@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>JARVIS · Voice check</title>
+<style>
+*{box-sizing:border-box}body{background:#09141c;color:#edf6fa;font:16px/1.45 "Segoe UI",sans-serif;max-width:760px;margin:0 auto;padding:32px}h1{font-size:30px;margin:8px 0}h2{font-size:19px;margin:18px 0 8px}small{color:#78e1ee;letter-spacing:2px}p{color:#b9cbd3;margin:8px 0 16px}section{padding:16px 20px;background:#13232e;border:1px solid #2e4654;border-radius:14px;margin:15px 0}section h2{margin-top:0}button,select{font:inherit;border:1px solid #406072;color:#e0f3fb;background:#1a3546;padding:9px 16px;border-radius:8px;cursor:pointer}button:hover,button:focus,button.active{border-color:#7fe6f3}button:disabled{opacity:.5}#done,#listen{color:#0b222a;background:#79deec;font-weight:600}#stop{color:#ffb1a8}#result{min-height:2em;color:#a1e5d6}#row{display:flex;gap:8px;flex-wrap:wrap}label{display:block;margin-top:14px}select{margin-left:8px}</style>
+<small>JARVIS &nbsp; / &nbsp; LOCAL VOICE CHECK</small>
+<h1>Local speech recognition</h1><p>Nothing runs on your projects here. Audio stays on this PC.</p>
+<section><h2>1 &nbsp; Compare the voices</h2><div id="row"></div>
+<label>Preferred voice<select id="choice"><option value="undecided">Keep existing preference</option></select></label></section>
+<section><h2>2 &nbsp; Check your microphone</h2>
+<p>Click Start mic, allow microphone access and say <strong>“Open missions”</strong>. Capture ends after five seconds. JARVIS will show the transcript without executing it or saving your recording.</p>
+<button id="listen">Start mic</button> <button id="stop">Stop audio &amp; mic</button>
+<p id="result" role="status">Microphone off</p></section>
+<button id="done">Finish &amp; share preference</button>
+<p>Only the selected voice and whether the test phrase matched are reported. The check closes after 20 minutes.</p>
+<script>
+const $=id=>document.getElementById(id);let audio,ctx,stream,source,node,timer,chunks=[],generation=0;
+function stop(){generation++;clearTimeout(timer);audio?.pause();node?.disconnect();source?.disconnect();stream?.getTracks().forEach(t=>t.stop());chunks=[];$("listen").disabled=false;$("result").textContent="Microphone off"}
+for(const voice of ["George","Lewis"])for(const speed of ["0.95","1.0"]){
+ const name="bm_"+voice.toLowerCase()+"-"+speed,label=voice+" "+speed+"×";
+ const b=document.createElement("button");b.textContent="▶ "+label;
+ b.onclick=()=>{stop();audio=new Audio(name);audio.play().catch(()=>$("result").textContent="Playback unavailable.")};
+ $("row").append(b);$("choice").add(new Option(label,name))
+}
+$("stop").onclick=stop;window.onpagehide=stop;
+$("listen").onclick=async()=>{
+ stop();const epoch=generation;$("listen").disabled=true;$("result").textContent="Waiting for microphone permission…";
+ try{
+ ctx??=new AudioContext();await ctx.resume();
+ const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+ if(epoch!==generation){s.getTracks().forEach(t=>t.stop());return}
+ stream=s;source=ctx.createMediaStreamSource(s);node=ctx.createScriptProcessor(4096,1,1);
+ node.onaudioprocess=e=>{if(epoch===generation)chunks.push(e.inputBuffer.getChannelData(0).slice())};
+ source.connect(node);node.connect(ctx.destination);$("result").textContent="● Listening · say “Open missions” now";
+ timer=setTimeout(async()=>{
+ const parts=chunks;stop();const id=generation;$("result").textContent="Microphone off · checking locally…";
+ try{
+ const length=parts.length*4096;
+ const render=new OfflineAudioContext(1,Math.ceil(length*16000/ctx.sampleRate),16000);
+ const src=render.createBufferSource();src.buffer=render.createBuffer(1,length,ctx.sampleRate);
+ parts.forEach((p,i)=>src.buffer.copyToChannel(p,0,i*4096));src.connect(render.destination);src.start();
+ const pcm=Int16Array.from((await render.startRendering()).getChannelData(0),x=>Math.round(Math.max(-1,Math.min(1,x))*32767));
+ if(id!==generation)return;
+ const r=await fetch("check",{method:"POST",headers:{"Content-Type":"audio/pcm"},body:pcm});
+ const data=await r.json();if(id===generation)$("result").textContent=data.text?"Heard “"+data.text+"” · "+data.provider+" · mic off":"No speech recognized. Try again."
+ }catch{if(id===generation)$("result").textContent="Local recognition unavailable · mic off"}
+ },5000)
+ }catch{stop();$("result").textContent="Microphone access unavailable. Check Edge permissions."}
+};
+$("done").onclick=async()=>{stop();const r=await fetch("finish",{method:"POST",headers:{"X-Preference":$("choice").value}});if(r.ok)document.body.textContent="Thanks. Your preference has been shared. You can close this window."}
+</script></html>

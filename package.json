@@ -10,19 +10,43 @@
     "dev": "node --experimental-strip-types src/index.ts",
     "desktop:dev": "electron electron/main.cjs",
     "desktop:build": "electron-builder",
+    "desktop:portable": "electron-builder --win dir --config.directories.output=release/windows --config.win.signAndEditExecutable=false --config.electronDist=node_modules/electron/dist",
+    "speech:setup": "python scripts/setup_speech.py",
+    "voice:check": "node --experimental-strip-types scripts/voice_check.ts",
+    "test:workspace": "python tests/test_workspace.py",
     "tts:setup": "python scripts/setup_kokoro.py",
     "daemon:opencode": "opencode service start",
     "daemon:opencode:status": "opencode service status",
     "daemon:opencode:restart": "opencode service restart",
     "daemon:opencode:bootstrap": "node --experimental-strip-types -e \"import { OpenCodeClient } from './src/opencode_client.ts'; import { Logger } from './src/logger.ts'; const c = new OpenCodeClient('', new Logger('daemon', 'info'), { spawnIfDown: true }); await c.ensureDaemonRunning();\"",
+    "connect": "node src/client.cjs",
+    "service:stop": "node src/client.cjs stop",
+    "sandbox:setup": "scripts\\build-sandbox.cmd && node scripts/prepare-pi.cjs",
+    "test:native": "node --experimental-strip-types tests/test_native.ts",
+    "test:idle": "node --experimental-strip-types tests/test_speech_idle.ts",
+    "test:lifecycle": "python tests/test_desktop_lifecycle.py",
+    "test:speech": "node --experimental-strip-types tests/test_local_speech.ts",
+    "test:soak": "node --experimental-strip-types tests/test_soak.ts",
+    "test:notes": "node --experimental-strip-types tests/test_phone_voice.ts",
+    "test:desk": "node --experimental-strip-types tests/test_owner_desk.ts",
+    "test:self": "node --experimental-strip-types tests/test_self.ts",
+    "test:phase5": "node --experimental-strip-types tests/test_workflow.ts && node --experimental-strip-types tests/test_ai_workflow.ts",
+    "test:phase4": "node --experimental-strip-types tests/test_coordinator.ts",
+    "test:phase3": "node --experimental-strip-types tests/test_usage.ts",
+    "test:phase2": "node --experimental-strip-types tests/test_sandbox.ts",
+    "test:phase1": "node --experimental-strip-types tests/test_service_recovery.ts",
     "test": "node --experimental-strip-types tests/run_all.ts",
     "test:gateway": "node --experimental-strip-types tests/test_opencode_gateway.ts",
     "test:smoke": "node --experimental-strip-types tests/smoke_manual_tests.ts"
   },
   "build": {
     "appId": "com.jarvis.desktop",
-    "extraMetadata": { "jarvisDefaultGateway": "deepai-code" },
+    "extraMetadata": {
+      "jarvisDefaultGateway": "deepai-code"
+    },
     "productName": "JARVIS",
+    "asar": false,
+    "afterPack": "scripts/pack_windows.cjs",
     "directories": {
       "output": "dist"
     },
@@ -30,7 +54,7 @@
       "public/**/*",
       "src/**/*",
       "electron/**/*",
-      "scripts/**/*",
+      "scripts/kokoro_worker.py",
       "package.json"
     ],
     "win": {
@@ -42,7 +66,10 @@
       "artifactName": "${productName}-Setup-${version}.${ext}"
     }
   },
-  "dependencies": {},
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
   "devDependencies": {
     "electron": "^44.5.1",
     "electron-builder": "^26.15.3"

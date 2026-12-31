@@ -36,7 +36,7 @@ export const filesystemSkill: Skill = {
         },
         required: ["path"],
       },
-      execute: async (params: { path: string }) => DirectTools.listFiles(params.path),
+      execute: async () => ({ success: false, message: "NOT_IMPLEMENTED: Directory listing is unavailable on this backend." }),
     },
     fs_search: {
       id: "fs_search",

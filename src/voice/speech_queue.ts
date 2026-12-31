@@ -142,7 +142,7 @@ export class SpeechQueue {
           } catch (err: any) {
             current.status = "error";
             current.error = err;
-            this.logger.error(`Synthesis failed for "${current.text.slice(0, 30)}..."`, { error: err.message });
+            this.logger.error("Speech synthesis failed");
             this.events.onError?.(err, current);
             this.queue.shift();
             continue;
@@ -199,7 +199,7 @@ export class SpeechQueue {
         if (nextItem.status === "synthesizing") {
           nextItem.status = "error";
           nextItem.error = err;
-          this.logger.warn(`Prefetch failed for item "${nextItem.text.slice(0, 30)}..."`, { error: err.message });
+          this.logger.warn("Speech prefetch failed");
         }
       });
   }

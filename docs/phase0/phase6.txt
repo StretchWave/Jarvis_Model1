@@ -1,0 +1,30 @@
+(node:18824) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+=======================================================
+             JARVIS PHASE 6 TEST SUITE                 
+=======================================================
+
+▶ Step 1: Project Registration & Context
+  ✔ [PASS] Project registered successfully
+  ✔ [PASS] Retrieved project metadata
+
+▶ Step 2: Intelligent Directives & Importance Scoring
+  ✔ [PASS] Extracted persistent memory from directive
+  ✔ [PASS] Assigned importance level 4
+  ✔ [PASS] Ignored ephemeral math query without polluting memory
+  ✔ [PASS] Extracted active task state
+  ✔ [PASS] Recorded task details accurately
+
+▶ Step 3: Task Management Lifecycle
+  ✔ [PASS] Listed active pending task
+  ✔ [PASS] Marked task as completed
+
+▶ Step 4: Verification Across Database Reconnect
+  ✔ [PASS] Recalled persistent memory after database restart
+  ✔ [PASS] Task history persisted across database restart
+
+=======================================================
+  TOTAL: 11  |  PASSED: 11  |  FAILED: 0
+=======================================================
+

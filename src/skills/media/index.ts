@@ -29,7 +29,7 @@ export const mediaSkill: Skill = {
       name: "Get Volume",
       description: "Inspect current audio volume status",
       permission: "SAFE",
-      execute: async () => DirectTools.volume("get"),
+      execute: async () => ({ success: false, message: "NOT_IMPLEMENTED: Volume inspection is unavailable on this backend." }),
     },
     volume_mute: {
       id: "volume_mute",

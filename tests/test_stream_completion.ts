@@ -21,7 +21,7 @@ let core: JarvisCore | undefined;
 try {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const configPath = path.join(dir, "jarvis.config.json");
-  await writeFile(configPath, JSON.stringify({ modelGateway: "deepai-code", localChat: false, dataDir: dir,
+  await writeFile(configPath, JSON.stringify({ modelGateway: "deepai-code", dataDir: dir, opencode: { disableGlobalDiscovery: true, spawnIfDown: false },
     databasePath: path.join(dir, "test.db"), artifacts: { storageDir: dir } }));
   core = new JarvisCore(configPath);
   core.fastModel = new OpenAICompatibleProvider({

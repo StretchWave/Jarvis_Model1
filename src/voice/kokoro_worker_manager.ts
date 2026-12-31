@@ -30,11 +30,13 @@ export class KokoroWorkerManager {
   private stdoutBuffer = "";
   private pendingRequests = new Map<string, PendingRequest>();
   private reqCounter = 0;
-  private isStarting = false;
-  private isShuttingDown = false;
+  private idleMs: number;
+  private idleTimer?: NodeJS.Timeout;
+  private closing?: Promise<void>;
   private startPromise: Promise<void> | null = null;
 
-  constructor(logger: Logger, customModelDir?: string) {
+  constructor(logger: Logger, customModelDir?: string, idleMs = 120000) {
+    this.idleMs = idleMs;
     this.logger = logger.forComponent("KokoroWorkerManager");
     this.modelDir = customModelDir || path.join(os.homedir(), ".jarvis", "models", "tts", "kokoro");
     this.detectPython();
@@ -75,11 +77,11 @@ export class KokoroWorkerManager {
   }
 
   public async ensureWorkerRunning(): Promise<void> {
+    clearTimeout(this.idleTimer);
+    if (this.closing) await this.closing;
+    if (this.startPromise) return this.startPromise;
     if (this.workerProcess && !this.workerProcess.killed) {
       return;
-    }
-    if (this.startPromise) {
-      return this.startPromise;
     }
 
     this.startPromise = this.startWorker();
@@ -96,11 +98,7 @@ export class KokoroWorkerManager {
       throw new Error(`Kokoro model runtime not installed in ${this.modelDir}. Run 'npm run tts:setup'.`);
     }
 
-    const candidateScript1 = typeof import.meta.dirname === "string"
-      ? path.resolve(import.meta.dirname, "../../scripts/kokoro_worker.py")
-      : "";
-    const candidateScript2 = path.resolve(process.cwd(), "scripts", "kokoro_worker.py");
-    const workerScript = (candidateScript1 && fs.existsSync(candidateScript1)) ? candidateScript1 : candidateScript2;
+    const workerScript = path.resolve(import.meta.dirname, "../../scripts/kokoro_worker.py");
     if (!fs.existsSync(workerScript)) {
       throw new Error(`Worker script not found: ${workerScript}`);
     }
@@ -110,7 +108,11 @@ export class KokoroWorkerManager {
     return new Promise<void>((resolve, reject) => {
       let resolved = false;
 
-      const child = spawn(py, [workerScript, this.modelDir], {
+      const child = spawn(py, ["-I", workerScript, this.modelDir], {
+        env: Object.fromEntries(
+          ["SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATH"]
+            .map(key => [key, process.env[key]]),
+        ),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       });
@@ -121,10 +123,10 @@ export class KokoroWorkerManager {
       const startupTimer = setTimeout(() => {
         if (!resolved) {
           resolved = true;
-          this.logger.warn("Worker startup ready message timed out, proceeding anyway.");
-          resolve();
+          child.kill();
+          reject(Error("Speech worker startup timed out"));
         }
-      }, 10000);
+      }, 20000);
 
       child.stdout.on("data", (chunk: Buffer) => {
         this.stdoutBuffer += chunk.toString("utf-8");
@@ -137,14 +139,12 @@ export class KokoroWorkerManager {
         });
       });
 
-      child.stderr.on("data", (chunk: Buffer) => {
-        const text = chunk.toString("utf-8").trim();
-        if (text) {
-          this.logger.debug(`[Python Worker stderr] ${text}`);
-        }
-      });
+      // Worker diagnostics may contain input text. Drain them without logging.
+      child.stderr.resume();
+      child.stdin.on("error", () => child.kill());
 
       child.on("error", (err) => {
+        if (this.workerProcess === child) this.workerProcess = null;
         this.logger.error("Failed to spawn Kokoro worker:", { error: err.message });
         if (!resolved) {
           resolved = true;
@@ -155,6 +155,7 @@ export class KokoroWorkerManager {
 
       child.on("exit", (code, signal) => {
         this.logger.info(`Kokoro worker exited (code=${code}, signal=${signal})`);
+        if (this.workerProcess !== child) return;
         this.workerProcess = null;
 
         // Reject all pending requests
@@ -204,17 +205,19 @@ export class KokoroWorkerManager {
               durationSec: msg.durationSec || 0,
             });
           } else {
-            req.reject(new Error(msg.error || "Synthesis failed in worker."));
+            req.reject(new Error("Synthesis failed in worker."));
           }
         }
       } catch (err: any) {
-        this.logger.warn(`Failed to parse worker stdout JSON: "${line}"`, { error: err.message });
+        this.logger.warn("Invalid synthesis worker response");
       }
     }
   }
 
   public async synthesize(text: string, options?: TTSOptions): Promise<TTSAudioResult> {
+    if (this.pendingRequests.size >= 3) throw Error("Speech queue is full");
     await this.ensureWorkerRunning();
+    if (this.pendingRequests.size >= 3) throw Error("Speech queue is full");
 
     if (!this.workerProcess || !this.workerProcess.stdin) {
       throw new Error("Kokoro worker is not active.");
@@ -224,7 +227,7 @@ export class KokoroWorkerManager {
     const payload = {
       id,
       text: text.trim(),
-      voice: options?.voice || "bm_george",
+      voice: options?.voice || "bm_lewis",
       speed: options?.speed ?? 1.0,
     };
 
@@ -233,6 +236,7 @@ export class KokoroWorkerManager {
       const timer = setTimeout(() => {
         if (this.pendingRequests.has(id)) {
           this.pendingRequests.delete(id);
+          this.workerProcess?.kill();
           reject(new Error(`Synthesis request ${id} timed out after ${timeoutMs}ms`));
         }
       }, timeoutMs);
@@ -246,23 +250,29 @@ export class KokoroWorkerManager {
         this.pendingRequests.delete(id);
         reject(new Error(`Failed writing to Kokoro worker stdin: ${err.message}`));
       }
+    }).finally(() => {
+      if (this.pendingRequests.size || !this.workerProcess || this.closing) return;
+      clearTimeout(this.idleTimer);
+      this.idleTimer = setTimeout(() => void this.shutdown(), this.idleMs);
+      this.idleTimer.unref();
     });
   }
 
-  public async shutdown(): Promise<void> {
-    this.isShuttingDown = true;
+  public shutdown(): Promise<void> {
+    clearTimeout(this.idleTimer);
+    return this.closing ??= this.stopWorker().finally(() => { this.closing = undefined; });
+  }
+
+  private async stopWorker(): Promise<void> {
     if (this.workerProcess) {
       try {
         this.workerProcess.stdin?.write(JSON.stringify({ type: "shutdown" }) + "\n");
       } catch {}
 
       const proc = this.workerProcess;
-      this.workerProcess = null;
-
       await new Promise<void>((resolve) => {
         const killTimer = setTimeout(() => {
           try { proc.kill("SIGKILL"); } catch {}
-          resolve();
         }, 1200);
 
         proc.once("exit", () => {

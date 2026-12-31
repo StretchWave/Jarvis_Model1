@@ -1,0 +1,110 @@
+[
+  {
+    "id": "0",
+    "text": "All twelve tests passed, sir. The review copy is ready.",
+    "speed": 0.95,
+    "voice": "bm_george",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 2560,
+    "seconds": 3.82
+  },
+  {
+    "id": "1",
+    "text": "All twelve tests passed, sir. The review copy is ready.",
+    "speed": 0.95,
+    "voice": "bm_lewis",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1051,
+    "seconds": 3.69
+  },
+  {
+    "id": "2",
+    "text": "All twelve tests passed, sir. The review copy is ready.",
+    "speed": 1.0,
+    "voice": "bm_lewis",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1037,
+    "seconds": 3.61
+  },
+  {
+    "id": "3",
+    "text": "All twelve tests passed, sir. The review copy is ready.",
+    "speed": 1.0,
+    "voice": "bm_george",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1036,
+    "seconds": 3.73
+  },
+  {
+    "id": "4",
+    "text": "Two agents share one quota. I paused the next edit to protect the review budget. We can resume in fifteen minutes, or you can choose another model.",
+    "speed": 0.95,
+    "voice": "bm_lewis",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 2556,
+    "seconds": 9.39
+  },
+  {
+    "id": "5",
+    "text": "Two agents share one quota. I paused the next edit to protect the review budget. We can resume in fifteen minutes, or you can choose another model.",
+    "speed": 0.95,
+    "voice": "bm_george",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 2489,
+    "seconds": 9.39
+  },
+  {
+    "id": "6",
+    "text": "Two agents share one quota. I paused the next edit to protect the review budget. We can resume in fifteen minutes, or you can choose another model.",
+    "speed": 1.0,
+    "voice": "bm_george",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 2431,
+    "seconds": 9.24
+  },
+  {
+    "id": "7",
+    "text": "Two agents share one quota. I paused the next edit to protect the review budget. We can resume in fifteen minutes, or you can choose another model.",
+    "speed": 1.0,
+    "voice": "bm_lewis",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 2497,
+    "seconds": 9.13
+  },
+  {
+    "id": "8",
+    "text": "The A P I returned code four twenty nine. Three of the twelve checks are pending. No files were changed.",
+    "speed": 0.95,
+    "voice": "bm_george",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1842,
+    "seconds": 6.61
+  },
+  {
+    "id": "9",
+    "text": "The A P I returned code four twenty nine. Three of the twelve checks are pending. No files were changed.",
+    "speed": 0.95,
+    "voice": "bm_lewis",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1976,
+    "seconds": 6.76
+  },
+  {
+    "id": "10",
+    "text": "The A P I returned code four twenty nine. Three of the twelve checks are pending. No files were changed.",
+    "speed": 1.0,
+    "voice": "bm_lewis",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1947,
+    "seconds": 6.46
+  },
+  {
+    "id": "11",
+    "text": "The A P I returned code four twenty nine. Three of the twelve checks are pending. No files were changed.",
+    "speed": 1.0,
+    "voice": "bm_george",
+    "model": "kokoro-v0_19.onnx",
+    "ms": 1859,
+    "seconds": 6.4
+  }
+]

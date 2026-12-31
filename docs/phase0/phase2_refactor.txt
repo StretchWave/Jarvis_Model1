@@ -1,0 +1,42 @@
+(node:3032) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+=======================================================
+       JARVIS PHASE 2 REFACTOR TEST SUITE              
+=======================================================
+
+▶ Group 1: Preset Base URL Mapping
+  ✔ [PASS] OpenAI preset URL is mapped correctly
+  ✔ [PASS] Groq preset URL is mapped correctly
+  ✔ [PASS] OpenRouter preset URL is mapped correctly
+  ✔ [PASS] DeepSeek preset URL is mapped correctly
+  ✔ [PASS] NVIDIA NIM preset URL is mapped correctly
+  ✔ [PASS] Obsolete local LLM presets (ollama/lmstudio) removed
+  ✔ [PASS] Provider normalizes 'groq' alias to full baseURL
+  ✔ [PASS] Provider normalizes 'nvidia' alias to full baseURL
+
+▶ Group 2: Model Provider Factory Functionality
+  ✔ [PASS] createFastModelProvider creates MockFastProvider for 'mock'
+  ✔ [PASS] createFastModelProvider creates OpenAICompatibleProvider for 'openai-compatible'
+  ✔ [PASS] Custom headers propagated to OpenAICompatibleProvider
+  ✔ [PASS] createFastModelProvider creates UnconfiguredFastProvider for 'unconfigured'
+
+▶ Group 3: Agent Model Provider Factory
+  ✔ [PASS] createAgentModelProvider creates OpenCodeProvider
+  ✔ [PASS] OpenCodeProvider has correct name identifier
+
+▶ Group 4: Assistant Text Extraction (Reasoning & Tool Suppression)
+  ✔ [PASS] extractAssistantText extracts only text part, omitting internal reasoning
+  ✔ [PASS] extractAssistantText suppresses tool objects and returns text
+  ✔ [PASS] extractAssistantText handles classic string content
+  ✔ [PASS] extractAssistantText handles direct text property
+  ✔ [PASS] extractAssistantText handles empty messages gracefully
+
+▶ Group 5: Custom Headers Verification over HTTP
+  ✔ [PASS] Server received custom headers correctly
+  ✔ [PASS] Server streamed response through provider with custom headers
+
+=======================================================
+Phase 2 Tests Total: 21 | Passed: 21 | Failed: 0
+=======================================================
+

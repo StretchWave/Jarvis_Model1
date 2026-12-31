@@ -1,33 +1,9 @@
-/**
- * Electron Main Process for JARVIS Desktop
- * 
- * Architecture:
- * Electron Main
- *     ↓
- * utilityProcess.fork("backend-entry.cjs")
- *     ↓
- * JARVIS Node backend
- *     ↓
- * local HTTP server (127.0.0.1:<port>)
- *     ↓
- * BrowserWindow
- * 
- * Features:
- * - UtilityProcess managed backend child (zero process.execPath abuse)
- * - Active readiness check via HTTP polling before window creation
- * - Backend lifecycle monitoring with crash recovery ("Restart Backend")
- * - Native Desktop System Tray integration
- * - Native Global Shortcut (Ctrl/Cmd + Space)
- * - Native desktop notifications
- * - Secure BrowserWindow defaults (contextIsolation: true, nodeIntegration: false)
- * - Native window controls (minimize, maximize, restore, close)
- */
-
+// Electron is a reconnectable client. Closing it leaves the local service running.
 const {
   app,
   BrowserWindow,
   ipcMain,
-  utilityProcess,
+  powerMonitor,
   Tray,
   Menu,
   globalShortcut,
@@ -42,90 +18,60 @@ const execFile = require("node:util").promisify(require("node:child_process").ex
 const { waitForServerReady } = require("./readiness.cjs");
 
 let mainWindow = null;
-let backendChild = null;
+let backend = null;
 let tray = null;
 let isQuitting = false;
 let backendRestarting = false;
 
 const DEFAULT_PORT = process.env.JARVIS_PORT ? parseInt(process.env.JARVIS_PORT, 10) : 31415;
-const HOST = process.env.JARVIS_HOST || "127.0.0.1";
-const SERVER_URL = `http://${HOST}:${DEFAULT_PORT}`;
-
-function startBackend() {
-  if (backendChild) {
-    console.log("[Electron] Backend process already running.");
-    return;
-  }
-
-  const backendScript = path.join(__dirname, "backend-entry.cjs");
-  console.log(`[Electron] Forking JARVIS backend utilityProcess: ${backendScript}...`);
-
-  try {
-    backendChild = utilityProcess.fork(backendScript, [], {
-      execArgv: ["--experimental-strip-types"],
-      cwd: app.isPackaged && !fs.existsSync(path.join(process.cwd(), ".jarvis_data", "jarvis.db")) ? app.getPath("userData") : process.cwd(),
-      env: {
-        ...process.env,
-        JARVIS_MODEL_GATEWAY: process.env.JARVIS_MODEL_GATEWAY || require("../package.json").jarvisDefaultGateway || "opencode",
-        JARVIS_PORT: String(DEFAULT_PORT),
-        JARVIS_HOST: HOST,
-      },
-      stdio: "pipe",
-    });
-
-    backendChild.stdout?.on("data", (chunk) => {
-      const text = chunk.toString().trim();
-      if (text) console.log(`[JARVIS Backend] ${text}`);
-    });
-
-    backendChild.stderr?.on("data", (chunk) => {
-      const text = chunk.toString().trim();
-      if (text) console.error(`[JARVIS Backend Error] ${text}`);
-    });
-
-    backendChild.on("spawn", () => {
-      console.log(`[Electron] Backend utilityProcess spawned (pid=${backendChild.pid})`);
-    });
-
-    backendChild.on("exit", (code) => {
-      console.log(`[Electron] Backend utilityProcess exited (code=${code})`);
-      backendChild = null;
-
-      if (!isQuitting && !backendRestarting) {
-        handleBackendCrash(code);
-      }
-    });
-  } catch (err) {
-    console.error("[Electron] Failed to fork backend utilityProcess:", err);
-    handleBackendCrash(-1, err.message);
-  }
+const platform = require("../src/platform.cjs");
+const { connect } = require("../src/client.cjs");
+let SERVER_URL;
+function profileDirectory() {
+  return app.isPackaged && !fs.existsSync(path.join(process.cwd(), ".jarvis_data", "jarvis.db"))
+    ? app.getPath("userData") : process.cwd();
 }
-
-async function stopBackend() {
-  const child = backendChild;
-  if (!child) return;
-  await new Promise(resolve => {
-    const timeout = setTimeout(() => child.kill(), 1500);
-    child.once("exit", () => { clearTimeout(timeout); resolve(); });
-    try { child.postMessage({ type: "shutdown" }); }
-    catch { child.kill(); }
-  });
-}
-
-async function restartBackend() {
-  if (backendRestarting) return;
-  backendRestarting = true;
-  await stopBackend();
-
-  startBackend();
-  try {
-    await waitForServerReady(`${SERVER_URL}/api/health`, 12000, 250);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.loadURL(SERVER_URL);
+async function startBackend() {
+  const cwd=profileDirectory();
+  try { backend=await connect(cwd); }
+  catch {
+    const child=platform.startDetached(path.join(__dirname,"backend-entry.cjs"),cwd,{
+      ...process.env,JARVIS_PORT:String(DEFAULT_PORT),JARVIS_HOST:"127.0.0.1",
+      JARVIS_MODEL_GATEWAY:process.env.JARVIS_MODEL_GATEWAY || require("../package.json").jarvisDefaultGateway || "opencode"
+    });
+    let failure;
+    child.on("error",error=>{failure=error;});
+    const deadline=Date.now()+20000;
+    while(Date.now()<deadline) {
+      if(failure) throw failure;
+      await new Promise(resolve=>setTimeout(resolve,250));
+      try {backend=await connect(cwd);break;} catch {}
+      if(child.exitCode!==null) throw new Error("Local service exited. Check the profile and port.");
     }
-  } catch (err) {
-    handleBackendCrash(-1, "Backend restart timed out.");
-  } finally { backendRestarting = false; }
+    if(!backend) throw new Error("Service startup timed out");
+  }
+  SERVER_URL=backend.url;
+  await waitForServerReady(SERVER_URL+"/api/health",5000,200);
+  await backend.post("/api/power?event="+(powerMonitor.isOnBatteryPower()?"battery":"ac"));
+}
+async function restartBackend() {
+  if(backendRestarting) return;
+  backendRestarting=true;
+  try {
+    const old=backend;
+    backend=null;
+    if(old) {
+      await old.post("/api/shutdown").catch(()=>{});
+      for(let i=0;i<50;i++) {
+        try {await connect(profileDirectory());} catch {break;}
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+    }
+    await startBackend();
+    if(mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(SERVER_URL);
+    else createWindow();
+  } catch(error) {handleBackendCrash(-1,error.message);}
+  finally {backendRestarting=false;}
 }
 
 function handleBackendCrash(code, details = "") {
@@ -156,8 +102,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 880,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: 680,
+    minHeight: 480,
     title: "JARVIS",
     backgroundColor: "#07090e",
     frame: false,
@@ -166,11 +112,19 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
     show: false,
   });
 
+  mainWindow.webContents.session.webRequest.onBeforeSendHeaders((details,callback)=>{
+    const target=new URL(details.url);
+    if(backend && target.origin===backend.url && target.pathname.startsWith("/api/") &&
+       details.webContentsId===mainWindow?.webContents.id) {
+      details.requestHeaders.Authorization=backend.authorization;
+    }
+    callback({requestHeaders:details.requestHeaders});
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(console.error);
     return { action: "deny" };
@@ -212,11 +166,11 @@ function createTray() {
       },
       { type: "separator" },
       {
-        label: "Start Voice Session",
+        label: "Local push-to-talk",
         click: () => mainWindow?.webContents.send("desktop:tray-action", "start-voice"),
       },
       {
-        label: "Stop Voice Session",
+        label: "Stop microphone",
         click: () => mainWindow?.webContents.send("desktop:tray-action", "stop-voice"),
       },
       {
@@ -233,7 +187,31 @@ function createTray() {
         click: () => restartBackend(),
       },
       {
-        label: "Quit",
+        label: "Stop service and quit",
+        click: async () => {
+          if (backendRestarting || isQuitting) return;
+          const { response } = await dialog.showMessageBox({
+            type: "warning",
+            message: "Stop the local service?",
+            detail: "Active work may be interrupted. Phone updates will stop until you reopen JARVIS.",
+            buttons: ["Keep running", "Stop service and quit"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          if (response !== 1 || backendRestarting || isQuitting) return;
+          isQuitting = true;
+          try {
+            const client = await connect(profileDirectory());
+            await client.post("/api/shutdown");
+            app.quit();
+          } catch {
+            isQuitting = false;
+            dialog.showErrorBox("JARVIS", "Could not confirm service shutdown. Check the service before closing.");
+          }
+        },
+      },
+      {
+        label: "Quit desktop only (keep service running)",
         click: () => {
           isQuitting = true;
           app.quit();
@@ -277,14 +255,14 @@ function registerShortcuts() {
 }
 
 // IPC Handlers
-const codingAppNames = ["OpenCode", "Antigravity", "Freebuff", "DeepAI Code", "ADCode"];
+const codingAppNames = ["OpenCode", "Antigravity", "Codex", "Freebuff", "DeepAI Code", "ADCode"];
 let codingApps;
 async function installedCodingApps() {
   if (process.platform !== "win32") return [];
   codingApps ??= (async () => {
     const powershell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     const { stdout } = await execFile(powershell, ["-NoProfile", "-NonInteractive", "-Command",
-      "Get-StartApps | Where-Object Name -in 'OpenCode','Antigravity','Freebuff','DeepAI Code','ADCode' | Select-Object Name,AppID | ConvertTo-Json -Compress"],
+      "Get-StartApps | Where-Object Name -in 'OpenCode','Antigravity','Codex','Freebuff','DeepAI Code','ADCode' | Select-Object Name,AppID | ConvertTo-Json -Compress"],
       { windowsHide: true, timeout: 15000 });
     const apps = [JSON.parse(stdout.trim() || "[]")].flat();
     return codingAppNames.flatMap(name => {
@@ -294,6 +272,16 @@ async function installedCodingApps() {
   })().catch(error => { codingApps = undefined; throw error; });
   return codingApps;
 }
+ipcMain.handle("dialog:pick-folder", async (event) => {
+  if (event.senderFrame !== mainWindow?.webContents.mainFrame || !mainWindow || mainWindow.isDestroyed()) {
+    throw new Error("Unavailable window");
+  }
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Select project folder",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
+});
 ipcMain.handle("coding-apps:list", async () => (await installedCodingApps()).map(app => app.name));
 ipcMain.handle("coding-apps:open", async (event, name) => {
   if (event.senderFrame !== mainWindow?.webContents.mainFrame || !codingAppNames.includes(name)) throw new Error("Unknown coding app.");
@@ -321,28 +309,50 @@ ipcMain.on("desktop:restart-backend", () => {
   restartBackend();
 });
 
-ipcMain.on("desktop:notify", (_, { title, body }) => {
+ipcMain.on("desktop:notify", (_, payload = {}) => {
+  const { title, body, urgency } = payload || {};
+  const isAttention = urgency === "attention";
+  if (isAttention) {
+    try { shell.beep(); } catch {}
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) {
+      try { mainWindow.flashFrame(true); } catch {}
+    }
+  }
   if (Notification.isSupported()) {
-    new Notification({
+    const note = new Notification({
       title: title || "JARVIS",
       body: body || "",
       silent: false,
-    }).show();
+      urgency: isAttention ? "critical" : "normal",
+    });
+    note.on("click", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+    note.show();
   }
 });
 
 // App Lifecycle
 app.whenReady().then(async () => {
-  startBackend();
-
-  console.log(`[Electron] Waiting for JARVIS backend readiness at ${SERVER_URL}...`);
-  try {
-    await waitForServerReady(`${SERVER_URL}/api/health`, 20000, 250);
-    console.log("[Electron] Backend health check PASSED. Launching window...");
-  } catch (err) {
-    console.error("[Electron] Backend readiness check timed out:", err.message);
+  try { await startBackend(); }
+  catch(error) {handleBackendCrash(-1,error.message);return;}
+  for(const [name,event] of [["on-ac","ac"],["on-battery","battery"],["suspend","suspend"],["resume","resume"]]) {
+    powerMonitor.on(name,()=>backend?.post("/api/power?event="+event).catch(()=>{}));
   }
-
+  const monitor=setInterval(async()=>{
+    if(!backend || backendRestarting || isQuitting) return;
+    try {
+      const ping=await fetch(backend.url+"/api/health",{signal:AbortSignal.timeout(3000)});
+      if(!ping.ok) throw new Error("Health check failed");
+    } catch {
+      if(!backendRestarting && !isQuitting) {backend=null;handleBackendCrash(-1,"Connection lost");}
+    }
+  },10000);
+  monitor.unref();
   createWindow();
   createTray();
   registerShortcuts();
@@ -357,7 +367,7 @@ app.whenReady().then(async () => {
 app.on("before-quit", () => {
   isQuitting = true;
   globalShortcut.unregisterAll();
-  stopBackend();
+
 });
 
 app.on("window-all-closed", () => {

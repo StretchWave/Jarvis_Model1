@@ -58,7 +58,7 @@ export class KokoroTTSProvider implements TTSProvider {
       throw new Error("Kokoro-82M neural TTS is not installed. Please run 'npm run tts:setup' or use system voice fallback.");
     }
 
-    const voice = options?.voice || "bm_george"; // British male default (calm and focused)
+    const voice = options?.voice || "bm_lewis"; // Owner-selected British voice
     const speed = options?.speed ?? 1.0;
 
     try {
@@ -75,7 +75,7 @@ export class KokoroTTSProvider implements TTSProvider {
 
   public async speak(text: string, options?: TTSOptions, signal?: AbortSignal): Promise<void> {
     const { audioBuffer } = await this.synthesize(text, options);
-    this.logger.debug(`Synthesized ${audioBuffer.length} bytes of speech for: "${text.substring(0, 30)}..."`);
+    this.logger.debug(`Synthesized ${audioBuffer.length} bytes of speech`);
   }
 
   public async stop(): Promise<void> {

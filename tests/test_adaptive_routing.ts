@@ -29,6 +29,9 @@ for (const [prompt, topic] of [
 assert.equal(router.route("What is Google Search?").route, "FAST");
 assert.equal(router.route("search this repo for the parser").route, "AGENT");
 assert.equal(router.route("Ask Antigravity to review the latest changes").codingStation, "antigravity");
+assert.equal(router.route("Ask Codex to fix the parser bug").codingStation, "codex");
+assert.equal(router.route("Ask OpenCode to update the build script").codingStation, "opencode");
+assert.equal(router.route("Orchestrate upgrading auth, tests, and docs").orchestrate, true);
 assert.equal(router.route("Open Google and search for NASA Artemis II").directAction?.payload.url, "https://www.google.com/search?q=NASA%20Artemis%20II");
 
 const now = Date.now();

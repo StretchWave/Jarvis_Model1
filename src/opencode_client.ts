@@ -115,12 +115,13 @@ export function getModelCostTier(model: any): ModelCostClassification {
       ? cost.output
       : (typeof cost.completion === "number" ? cost.completion : (typeof cost.write === "number" ? cost.write : undefined));
 
-    if (inputCost === 0 && (outputCost === 0 || outputCost === undefined)) {
+    if (inputCost === 0 && outputCost === 0 && model.free !== false && !["paid","premium","pro"].includes(String(model.tier).toLowerCase())) {
       return { tier: "FREE", label: "Free", description: "Zero-cost model" };
     }
     if ((inputCost !== undefined && inputCost > 0) || (outputCost !== undefined && outputCost > 0)) {
       return { tier: "PAID", label: "Paid", description: "Usage billed per token" };
     }
+    return {tier:"UNKNOWN",label:"Unknown",description:"Incomplete or conflicting pricing"};
   }
 
   // 2. Explicit boolean free flag
@@ -137,17 +138,7 @@ export function getModelCostTier(model: any): ModelCostClassification {
     if (t === "paid" || t === "premium" || t === "pro") return { tier: "PAID", label: "Paid", description: "Paid model" };
   }
 
-  // 4. Upstream tags in catalog
-  if (Array.isArray(model.tags)) {
-    const tagsLower = model.tags.map((tag: any) => String(tag).toLowerCase());
-    if (tagsLower.includes("free")) {
-      return { tier: "FREE", label: "Free", description: "Free Tier" };
-    }
-    if (tagsLower.includes("paid") || tagsLower.includes("commercial")) {
-      return { tier: "PAID", label: "Paid", description: "Paid model" };
-    }
-  }
-
+  // A marketing tag alone is not price evidence.
   // 5. Default when OpenCode does not provide enough info:
   // Show "Cost information unavailable" - do not invent pricing or assume free/local.
   return { tier: "UNKNOWN", label: "Unknown", description: "Cost information unavailable" };
@@ -262,6 +253,7 @@ export class OpenCodeError extends Error {
 
 export class OpenCodeClient {
   private serviceFile: string;
+  private cliPath?: string;
   private logger: Logger;
   private serviceInfo: ServiceInfo | null = null;
   public connectTimeoutMs: number;
@@ -1316,6 +1308,8 @@ export class OpenCodeClient {
     // 3. Execution State Machine: idle -> dispatching -> running -> streaming -> completed/failed
     type StreamState = "idle" | "dispatching" | "running" | "streaming" | "completed" | "failed" | "cancelled" | "timed_out";
     let state: StreamState = "idle";
+    // SSE and polling callbacks may change state after dispatch.
+    const currentState = (): StreamState => state;
 
     const eventQueue: OpenCodeStreamEvent[] = [];
     let accumulatedText = "";
@@ -1561,7 +1555,7 @@ export class OpenCodeClient {
       const inactivityTimeoutMs = 180000; // 3-minute inactivity window for deep tool runs
 
       while (
-        (state !== "completed" && state !== "failed" && state !== "cancelled" && state !== "timed_out") ||
+        !["completed","failed","cancelled","timed_out"].includes(currentState()) ||
         eventQueue.length > 0
       ) {
         if (options?.signal?.aborted) {
@@ -1579,7 +1573,7 @@ export class OpenCodeClient {
           }
         }
 
-        if (state === "completed" && eventQueue.length === 0) {
+        if (currentState() === "completed" && eventQueue.length === 0) {
           break;
         }
 
@@ -1598,7 +1592,7 @@ export class OpenCodeClient {
       await promptPromise.catch(() => {});
 
       // 6. Terminal Handling: If completed without streamed tokens, retrieve message directly
-      if (!accumulatedText && !executionError && state !== "failed" && state !== "cancelled") {
+      if (!accumulatedText && !executionError && currentState() === "completed") {
         try {
           const msgs = await this.getMessages(sessionId);
           const assistantMsg = [...msgs].reverse().find((m: any) => m.type === "assistant" || m.role === "assistant");
@@ -1622,7 +1616,7 @@ export class OpenCodeClient {
         }
       }
 
-      if (!executionError && state !== "failed" && state !== "cancelled") {
+      if (!executionError && currentState() === "completed") {
         yield { type: "done", fullText: accumulatedText };
       }
     } finally {
@@ -1631,7 +1625,7 @@ export class OpenCodeClient {
         pollingInterval = null;
       }
       if (unsubscribeSSE) unsubscribeSSE();
-      if (options?.signal?.aborted && state !== "completed") {
+      if (options?.signal?.aborted && currentState() !== "completed") {
         await this.interruptSession(sessionId);
       }
     }

@@ -1,0 +1,43 @@
+(node:7000) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node.EXE --trace-warnings ...` to show where the warning was created)
+
+=======================================================
+       JARVIS PHASE 7 REFACTOR TEST SUITE              
+=======================================================
+
+▶ Group 1: Working Memory (Session Scratchpad)
+  ✔ [PASS] Stored active working goal in session scratchpad
+  ✔ [PASS] Stored working session variable
+  ✔ [PASS] Stored numeric working session variable
+  ✔ [PASS] Cleared working memory on demand
+
+▶ Group 2: Long-Term & Project Memory Persistence
+  ✔ [PASS] Recorded importance level 5 for project memory
+  ✔ [PASS] Recorded importance level 4 for personal preference
+  ✔ [PASS] Recorded decision memory category
+
+▶ Group 3: Relevance-Scored Retrieval
+  ✔ [PASS] Recalled memories for query mentioning 'engine' and 'REPP'
+  ✔ [PASS] Top recalled memory matches 'Engine Choice'
+  ✔ [PASS] Recalled memories for query mentioning 'database'
+  ✔ [PASS] Top recalled memory matches 'Database Choice'
+  ✔ [PASS] Irrelevant query returns 0 memories (avoids context pollution)
+
+▶ Group 4: Task Memory Lifecycle
+  ✔ [PASS] Created task in 'pending' status
+  ✔ [PASS] Listed active pending task in project
+  ✔ [PASS] Updated task status to 'completed'
+
+▶ Group 5: Intelligent Directives & Casual Filtering
+  ✔ [PASS] Extracted rule directive with importance 5
+  ✔ [PASS] Extracted decision directive
+  ✔ [PASS] Ignored casual time query
+  ✔ [PASS] Ignored casual calculator query
+
+▶ Group 6: Persistence across Database Reconnection
+  ✔ [PASS] Recalled project memory after database reconnection
+
+=======================================================
+Phase 7 Tests Total: 20 | Passed: 20 | Failed: 0
+=======================================================
+

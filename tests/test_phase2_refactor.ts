@@ -45,13 +45,14 @@ async function runPhase2RefactorTests() {
   assert(PRESET_BASE_URLS["groq"] === "https://api.groq.com/openai/v1", "Groq preset URL is mapped correctly");
   assert(PRESET_BASE_URLS["openrouter"] === "https://openrouter.ai/api/v1", "OpenRouter preset URL is mapped correctly");
   assert(PRESET_BASE_URLS["deepseek"] === "https://api.deepseek.com/v1", "DeepSeek preset URL is mapped correctly");
-  assert(PRESET_BASE_URLS["ollama"] === "http://127.0.0.1:11434/v1", "Ollama local preset URL is mapped correctly");
+  assert(PRESET_BASE_URLS["nvidia"] === "https://integrate.api.nvidia.com/v1", "NVIDIA NIM preset URL is mapped correctly");
+  assert(PRESET_BASE_URLS["ollama"] === undefined && PRESET_BASE_URLS["lmstudio"] === undefined, "Obsolete local LLM presets (ollama/lmstudio) removed");
 
-  const pGroq = new OpenAICompatibleProvider({ model: "llama-3-70b", baseURL: "groq" }, logger);
+  const pGroq = new OpenAICompatibleProvider({ model: "openai/gpt-oss-120b", baseURL: "groq" }, logger);
   assert((pGroq as any).baseURL === "https://api.groq.com/openai/v1", "Provider normalizes 'groq' alias to full baseURL");
 
-  const pOllama = new OpenAICompatibleProvider({ model: "llama3", baseURL: "ollama" }, logger);
-  assert((pOllama as any).baseURL === "http://127.0.0.1:11434/v1", "Provider normalizes 'ollama' alias to full baseURL");
+  const pNvidia = new OpenAICompatibleProvider({ model: "nvidia/nemotron-3.5-lightning-30b-a3b", baseURL: "nvidia" }, logger);
+  assert((pNvidia as any).baseURL === "https://integrate.api.nvidia.com/v1", "Provider normalizes 'nvidia' alias to full baseURL");
 
   // -----------------------------------------------------------------
   // 2. Factory Pattern for Fast Model Providers
